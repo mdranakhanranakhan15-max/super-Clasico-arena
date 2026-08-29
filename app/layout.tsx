@@ -7,6 +7,18 @@ export const metadata: Metadata = {
   description: 'Book world-class FIFA standard football turf, professional cricket pitch, BWF badminton court, and Olympic-style swimming pool at Super Clasico Arena.',
   keywords: 'turf booking, sports arena, football turf, box cricket, badminton court, swimming pool, sports venue booking',
   authors: [{ name: 'Super Clasico Arena' }],
+  openGraph: {
+    title: 'Super Clasico Arena | Multi-Sports Turf & Pro Arena',
+    description: 'Book world-class FIFA standard football turf, professional cricket pitch, BWF badminton court, and Olympic-style swimming pool at Super Clasico Arena.',
+    url: process.env.NEXT_PUBLIC_APP_URL || 'https://super-clasico-arena.vercel.app',
+    siteName: 'Super Clasico Arena',
+    type: 'website',
+  },
+  twitter: {
+    card: 'summary_large_image',
+    title: 'Super Clasico Arena | Multi-Sports Turf & Pro Arena',
+    description: 'Book world-class FIFA standard football turf, professional cricket pitch, BWF badminton court, and Olympic-style swimming pool at Super Clasico Arena.',
+  },
   icons: {
     icon: '/favicon.ico',
   },
