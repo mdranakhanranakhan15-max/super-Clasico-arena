@@ -50,7 +50,7 @@ export default function HeroSection() {
       <div className="absolute inset-0 z-0">
         <Image
           src="https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=2400&q=85"
-          alt="Super Clasico Arena Floodlit Sports Stadium"
+          alt="PlayGrid Floodlit Sports Stadium"
           fill
           priority
           className="object-cover object-center scale-105 animate-pulse-slow brightness-50 contrast-125"
@@ -95,9 +95,9 @@ export default function HeroSection() {
             variants={itemVariants}
             className="text-4xl sm:text-6xl md:text-7xl lg:text-8xl font-black tracking-tight text-white leading-[1.05] mb-6 uppercase"
           >
-            <span className="block drop-shadow-2xl text-slate-100">Super Clasico</span>
+            <span className="block drop-shadow-2xl text-slate-100">PlayGrid</span>
             <span className="bg-gradient-to-r from-emerald-400 via-teal-300 to-amber-400 bg-clip-text text-transparent drop-shadow-lg">
-              Arena
+              Smart Sports Arena
             </span>
           </motion.h1>
 

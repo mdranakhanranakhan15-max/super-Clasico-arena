@@ -35,7 +35,7 @@ interface BookingContextType {
 
 const BookingContext = createContext<BookingContextType | undefined>(undefined);
 
-const LOCAL_STORAGE_KEY = 'super_clasico_bookings_v2';
+const LOCAL_STORAGE_KEY = 'playgrid_bookings_v2';
 
 export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);

@@ -50,7 +50,7 @@ export default function AdminDashboardPage() {
 
   // Auth Gate State
   const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
-  const [adminEmail, setAdminEmail] = useState<string>('admin@superclasico.com');
+  const [adminEmail, setAdminEmail] = useState<string>('admin@playgrid.com');
   const [adminPassword, setAdminPassword] = useState<string>('arena2026');
   const [loginError, setLoginError] = useState<string | null>(null);
 
@@ -254,8 +254,8 @@ export default function AdminDashboardPage() {
                 <Lock className="w-7 h-7 text-emerald-400" />
               </div>
             </div>
-            <h1 className="text-2xl font-black text-white">Arena Manager Portal</h1>
-            <p className="text-xs text-slate-400 mt-1">Super Clasico Arena Management System</p>
+            <h1 className="text-2xl font-black text-white">PlayGrid Manager Portal</h1>
+            <p className="text-xs text-slate-400 mt-1">PlayGrid Management System</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-5">
@@ -305,7 +305,7 @@ export default function AdminDashboardPage() {
               className="text-xs text-slate-400 hover:text-emerald-400 inline-flex items-center gap-1.5 transition-colors"
             >
               <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to Super Clasico Arena Home</span>
+              <span>Back to PlayGrid Home</span>
             </Link>
           </div>
         </motion.div>
@@ -342,7 +342,7 @@ export default function AdminDashboardPage() {
             </div>
             <div>
               <span className="block text-sm font-black text-white uppercase tracking-wider">
-                Super Clasico
+                PlayGrid
               </span>
               <span className="text-[10px] text-amber-400 uppercase font-bold tracking-widest">
                 Manager Dashboard
@@ -469,7 +469,7 @@ export default function AdminDashboardPage() {
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
           <div>
             <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              Arena Bookings & Revenue
+              PlayGrid Bookings & Revenue
             </h1>
             <p className="text-xs sm:text-sm text-slate-400">
               Live multi-sport calendar reservations and advance payment receipts.

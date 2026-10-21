@@ -1,8 +1,9 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Admin Dashboard | Super Clasico Arena',
-  description: 'Manage arena reservations, slot schedules, and customer bookings for Super Clasico Arena.',
+  title: 'Admin Dashboard | PlayGrid',
+  description:
+    'Manage arena reservations, slot schedules, and customer bookings for PlayGrid.',
 };
 
 export default function AdminLayout({

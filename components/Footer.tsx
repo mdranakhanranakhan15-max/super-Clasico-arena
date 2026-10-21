@@ -38,9 +38,9 @@ export default function Footer() {
     {
       id: 'gmail',
       name: 'Official Gmail Support',
-      value: 'contact.superclasico@gmail.com',
+      value: 'contact.playgrid@gmail.com',
       subtext: 'Tournament Inquiries & Partnerships',
-      href: 'mailto:contact.superclasico@gmail.com',
+      href: 'mailto:contact.playgrid@gmail.com',
       icon: Mail,
       color: 'hover:text-rose-400 hover:border-rose-500/50 hover:bg-rose-500/10 text-rose-400',
       badge: 'Official Email',
@@ -48,9 +48,9 @@ export default function Footer() {
     {
       id: 'facebook',
       name: 'Official Facebook Page',
-      value: 'facebook.com/superclasicoarena',
+      value: 'facebook.com/playgridarena',
       subtext: 'Match Highlights, Photos & Tournaments',
-      href: 'https://facebook.com/superclasicoarena',
+      href: 'https://facebook.com/playgridarena',
       icon: Facebook,
       color: 'hover:text-blue-400 hover:border-blue-500/50 hover:bg-blue-500/10 text-blue-400',
       badge: '50k+ Followers',
@@ -119,22 +119,22 @@ export default function Footer() {
               </div>
               <div className="flex flex-col">
                 <span className="text-xl font-black tracking-wider uppercase bg-gradient-to-r from-white via-slate-100 to-emerald-400 bg-clip-text text-transparent">
-                  Super Clasico
+                  PlayGrid
                 </span>
                 <span className="text-[10px] tracking-[0.25em] font-semibold text-amber-400 uppercase -mt-1">
-                  Multi-Sports Arena
+                  Smart Sports Arena
                 </span>
               </div>
             </Link>
 
             <p className="text-slate-400 text-sm leading-relaxed max-w-sm">
-              The premier destination for athletes, sports tournaments, and casual weekend games. FIFA standard turf, pro box cricket pitch, BWF badminton courts, and heated swimming pool with 100% night floodlights.
+              PlayGrid is the smart sports arena booking platform for athletes, tournaments, and casual weekend games. FIFA standard turf, pro box cricket pitch, BWF badminton courts, and heated swimming pool with 100% night floodlights.
             </p>
 
             {/* Social Links Row */}
             <div className="flex items-center gap-3 pt-2">
               <a
-                href="https://facebook.com/superclasicoarena"
+                href="https://facebook.com/playgridarena"
                 target="_blank"
                 rel="noreferrer"
                 className="w-10 h-10 rounded-xl glass-card border border-white/10 flex items-center justify-center text-slate-300 hover:text-blue-400 hover:border-blue-500/40 hover:scale-110 transition-all"
@@ -152,7 +152,7 @@ export default function Footer() {
                 <MessageCircle className="w-4 h-4" />
               </a>
               <a
-                href="mailto:contact.superclasico@gmail.com"
+                href="mailto:contact.playgrid@gmail.com"
                 className="w-10 h-10 rounded-xl glass-card border border-white/10 flex items-center justify-center text-slate-300 hover:text-rose-400 hover:border-rose-500/40 hover:scale-110 transition-all"
                 aria-label="Gmail"
               >
@@ -277,8 +277,8 @@ export default function Footer() {
               </div>
               <div className="flex items-center gap-2">
                 <Mail className="w-4 h-4 text-rose-400 shrink-0" />
-                <a href="mailto:contact.superclasico@gmail.com" className="text-xs hover:text-rose-400 transition-colors font-medium truncate">
-                  contact.superclasico@gmail.com
+                <a href="mailto:contact.playgrid@gmail.com" className="text-xs hover:text-rose-400 transition-colors font-medium truncate">
+                  contact.playgrid@gmail.com
                 </a>
               </div>
             </div>
@@ -297,7 +297,7 @@ export default function Footer() {
         {/* Bottom Copyright Bar */}
         <div className="pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
           <div className="flex items-center gap-1">
-            <span>© {new Date().getFullYear()} Super Clasico Arena. All rights reserved.</span>
+            <span>© {new Date().getFullYear()} PlayGrid. All rights reserved.</span>
           </div>
 
           <div className="flex items-center gap-6">

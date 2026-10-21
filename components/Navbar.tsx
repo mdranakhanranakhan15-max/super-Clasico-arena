@@ -82,10 +82,10 @@ export default function Navbar() {
             </div>
             <div className="flex flex-col">
               <span className="text-lg font-black tracking-wider uppercase bg-gradient-to-r from-white via-slate-100 to-emerald-400 bg-clip-text text-transparent">
-                Super Clasico
+                PlayGrid
               </span>
               <span className="text-[10px] tracking-[0.25em] font-semibold text-amber-400 uppercase -mt-1">
-                Multi-Sports Arena
+                Smart Sports Arena
               </span>
             </div>
           </Link>
@@ -192,7 +192,7 @@ export default function Navbar() {
                   className="w-full py-2.5 text-center font-medium text-sm text-slate-300 bg-slate-800/80 border border-slate-700/80 rounded-xl flex items-center justify-center gap-2"
                 >
                   <ShieldAlert className="w-4 h-4 text-amber-400" />
-                  <span>Arena Admin Dashboard</span>
+                  <span>PlayGrid Admin Dashboard</span>
                 </Link>
               </div>
             </div>

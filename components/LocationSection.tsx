@@ -101,10 +101,10 @@ export default function LocationSection() {
                   <div>
                     <span className="block text-xs text-slate-400">Official Gmail Helpdesk</span>
                     <a
-                      href="mailto:contact.superclasico@gmail.com"
+                      href="mailto:contact.playgrid@gmail.com"
                       className="font-bold text-white hover:text-rose-400 transition-colors break-all"
                     >
-                      contact.superclasico@gmail.com
+                      contact.playgrid@gmail.com
                     </a>
                   </div>
                 </div>
@@ -115,12 +115,12 @@ export default function LocationSection() {
                   <div>
                     <span className="block text-xs text-slate-400">Facebook Page</span>
                     <a
-                      href="https://facebook.com/superclasicoarena"
+                      href="https://facebook.com/playgridarena"
                       target="_blank"
                       rel="noreferrer"
                       className="font-bold text-white hover:text-blue-400 transition-colors flex items-center gap-1"
                     >
-                      <span>facebook.com/superclasicoarena</span>
+                      <span>facebook.com/playgridarena</span>
                       <ExternalLink className="w-3 h-3 text-slate-400" />
                     </a>
                   </div>
@@ -155,7 +155,7 @@ export default function LocationSection() {
               </div>
               <h3 className="text-xl font-bold text-white mb-4">Arena Address</h3>
               <p className="text-sm text-slate-300 leading-relaxed mb-4">
-                <strong>Super Clasico Sports Complex</strong><br />
+                <strong>PlayGrid Sports Complex</strong><br />
                 Plot 42, Grand Stadium Avenue, Sector 8<br />
                 Sports City, Metro Central
               </p>

@@ -9,7 +9,7 @@ export default function TestimonialsSection() {
     {
       name: 'Capt. Ryan Reynolds',
       role: 'Sunday League Football Captain',
-      comment: 'The FIFA turf quality at Super Clasico is by far the best in the city. The shock pad under the turf prevents knee pain, and the night floodlights feel like playing in a real stadium!',
+      comment: 'The FIFA turf quality at PlayGrid is by far the best in the city. The shock pad under the turf prevents knee pain, and the night floodlights feel like playing in a real stadium!',
       rating: 5,
       sport: 'Football Turf',
     },
@@ -41,7 +41,7 @@ export default function TestimonialsSection() {
             Loved By Over <span className="bg-gradient-to-r from-amber-400 to-emerald-400 bg-clip-text text-transparent">50,000+ Athletes</span>
           </h2>
           <p className="text-slate-300 text-base sm:text-lg">
-            See what club players, tournament champions, and weekend warriors say about Super Clasico Arena.
+            See what club players, tournament champions, and weekend warriors say about PlayGrid.
           </p>
         </div>
 

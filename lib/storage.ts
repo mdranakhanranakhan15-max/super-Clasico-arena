@@ -4,15 +4,15 @@ import { INITIAL_BOOKINGS } from './data';
 // In-Memory singleton store
 declare global {
   // eslint-disable-next-line no-var
-  var __SUPER_CLASICO_BOOKINGS__: Booking[] | undefined;
+  var __PLAYGRID_BOOKINGS__: Booking[] | undefined;
 }
 
-if (!global.__SUPER_CLASICO_BOOKINGS__) {
-  global.__SUPER_CLASICO_BOOKINGS__ = [...INITIAL_BOOKINGS];
+if (!global.__PLAYGRID_BOOKINGS__) {
+  global.__PLAYGRID_BOOKINGS__ = [...INITIAL_BOOKINGS];
 }
 
 export function getBookings(): Booking[] {
-  return global.__SUPER_CLASICO_BOOKINGS__ || [...INITIAL_BOOKINGS];
+  return global.__PLAYGRID_BOOKINGS__ || [...INITIAL_BOOKINGS];
 }
 
 export function getBookingsByDateAndSport(date: string, sport: SportType): Booking[] {
@@ -56,7 +56,7 @@ export function createBooking(
     createdAt: new Date().toISOString(),
   };
 
-  global.__SUPER_CLASICO_BOOKINGS__ = [newBooking, ...current];
+  global.__PLAYGRID_BOOKINGS__ = [newBooking, ...current];
   return { success: true, booking: newBooking };
 }
 
@@ -71,18 +71,18 @@ export function updateBookingStatus(id: string, status: BookingStatus): Booking 
   };
 
   current[index] = updated;
-  global.__SUPER_CLASICO_BOOKINGS__ = [...current];
+  global.__PLAYGRID_BOOKINGS__ = [...current];
   return updated;
 }
 
 export function deleteBooking(id: string): boolean {
   const current = getBookings();
   const initialLength = current.length;
-  global.__SUPER_CLASICO_BOOKINGS__ = current.filter((b) => b.id !== id);
-  return global.__SUPER_CLASICO_BOOKINGS__.length < initialLength;
+  global.__PLAYGRID_BOOKINGS__ = current.filter((b) => b.id !== id);
+  return global.__PLAYGRID_BOOKINGS__.length < initialLength;
 }
 
 export function resetBookings(): Booking[] {
-  global.__SUPER_CLASICO_BOOKINGS__ = [...INITIAL_BOOKINGS];
-  return global.__SUPER_CLASICO_BOOKINGS__;
+  global.__PLAYGRID_BOOKINGS__ = [...INITIAL_BOOKINGS];
+  return global.__PLAYGRID_BOOKINGS__;
 }

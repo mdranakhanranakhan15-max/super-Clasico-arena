@@ -164,7 +164,7 @@ export default function PaymentModal({
                   256-Bit SSL
                 </span>
               </h3>
-              <p className="text-xs text-slate-400">Super Clasico Arena Instant Booking</p>
+              <p className="text-xs text-slate-400">PlayGrid Instant Booking</p>
             </div>
           </div>
 
