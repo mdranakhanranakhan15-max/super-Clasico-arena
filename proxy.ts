@@ -4,12 +4,12 @@ import type { NextRequest } from 'next/server';
 /**
  * Next.js 16 Proxy (formerly Middleware) for Admin Subdomain Routing
  *
- * - Requests to `admin.*` (e.g. `admin.yourdomain.com` or `admin.localhost:3000`):
+ * - Requests to `admin.*` (e.g. `admin.superclasicoarena.com` or `admin.localhost:3000`):
  *   Rewrites `/` directly to `/admin`.
- * - Requests to the main production domain (not starting with `admin.` and not `localhost`):
- *   Blocks direct access to `/admin` (and `/admin/*`) by redirecting to `/`.
- * - Local development (`localhost` / `127.0.0.1`):
- *   Allows direct access to `/admin` as well as `admin.localhost:3000`.
+ * - Requests to `localhost`, `127.0.0.1`, or `*.vercel.app`:
+ *   Allows direct access to `/admin` (and `/admin/*`) without redirecting.
+ * - Requests to the production main domain (`superclasicoarena.com` / `www.superclasicoarena.com`):
+ *   Redirects `/admin` (and `/admin/*`) to `/`.
  */
 export function proxy(request: NextRequest) {
   const hostHeader = (
@@ -23,10 +23,14 @@ export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   const isAdminSubdomain = hostname.startsWith('admin.');
-  const isLocalhost =
+  const isAllowedDirectAdminHost =
     hostname === 'localhost' ||
     hostname === '127.0.0.1' ||
-    hostname.endsWith('.localhost');
+    hostname.endsWith('.localhost') ||
+    hostname.endsWith('.vercel.app');
+  const isMainProductionDomain =
+    hostname === 'superclasicoarena.com' ||
+    hostname === 'www.superclasicoarena.com';
 
   // 1. Admin subdomain routing: rewrite root `/` to `/admin`
   if (isAdminSubdomain) {
@@ -38,8 +42,13 @@ export function proxy(request: NextRequest) {
     return NextResponse.next();
   }
 
-  // 2. Main production domain: block direct `/admin` access
-  if (!isLocalhost && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
+  // 2. Allow direct `/admin` access on localhost, 127.0.0.1, and *.vercel.app
+  if (isAllowedDirectAdminHost) {
+    return NextResponse.next();
+  }
+
+  // 3. Production main domain: redirect `/admin` (and `/admin/*`) to `/`
+  if (isMainProductionDomain && (pathname === '/admin' || pathname.startsWith('/admin/'))) {
     const redirectUrl = request.nextUrl.clone();
     redirectUrl.pathname = '/';
     redirectUrl.search = '';
