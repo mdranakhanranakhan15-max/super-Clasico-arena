@@ -1,8 +1,9 @@
 'use client';
 
 import React, { useState } from 'react';
-import { ChevronLeft, ChevronRight, Calendar as CalendarIcon, Sparkles } from 'lucide-react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { ChevronLeft, ChevronRight, Calendar as CalendarIcon } from 'lucide-react';
+import { motion } from 'framer-motion';
+import { getBangladeshNow } from '@/lib/data';
 
 interface CalendarPickerProps {
   selectedDate: string; // YYYY-MM-DD
@@ -15,14 +16,14 @@ export default function CalendarPicker({
   onSelectDate,
   bookedDatesCount = {},
 }: CalendarPickerProps) {
-  // Current viewing month/year
-  const today = new Date();
+  // Today in Bangladesh timezone (Asia/Dhaka, UTC+6)
+  const bdToday = getBangladeshNow();
   const [currentMonthDate, setCurrentMonthDate] = useState<Date>(() => {
     if (selectedDate) {
       const [year, month] = selectedDate.split('-').map(Number);
       return new Date(year, month - 1, 1);
     }
-    return new Date(today.getFullYear(), today.getMonth(), 1);
+    return new Date(bdToday.year, bdToday.month - 1, 1);
   });
 
   const year = currentMonthDate.getFullYear();
@@ -42,9 +43,9 @@ export default function CalendarPicker({
 
   // Navigation handlers
   const handlePrevMonth = () => {
-    // Prevent navigating before the current month of this year
+    // Prevent navigating before the current Bangladesh month/year
     const prevMonthDate = new Date(year, month - 1, 1);
-    const minMonthDate = new Date(today.getFullYear(), today.getMonth(), 1);
+    const minMonthDate = new Date(bdToday.year, bdToday.month - 1, 1);
     if (prevMonthDate >= minMonthDate) {
       setCurrentMonthDate(prevMonthDate);
     }
@@ -54,9 +55,9 @@ export default function CalendarPicker({
     setCurrentMonthDate(new Date(year, month + 1, 1));
   };
 
-  // Is previous button disabled (cannot go to past months)
+  // Is previous button disabled (cannot go to past Bangladesh months)
   const isPrevDisabled =
-    year === today.getFullYear() && month <= today.getMonth();
+    year < bdToday.year || (year === bdToday.year && month <= bdToday.month - 1);
 
   // Generate date grid items
   const calendarCells = [];
@@ -74,16 +75,11 @@ export default function CalendarPicker({
     });
   }
 
-  // 2. Current month days
+  // 2. Current month days (strictly compared against Asia/Dhaka date string)
   for (let d = 1; d <= daysInMonth; d++) {
     const dStr = `${year}-${String(month + 1).padStart(2, '0')}-${String(d).padStart(2, '0')}`;
-    const cellDate = new Date(year, month, d, 23, 59, 59);
-    const startOfToday = new Date(today.getFullYear(), today.getMonth(), today.getDate());
-    const isPast = cellDate < startOfToday;
-    const isToday =
-      d === today.getDate() &&
-      month === today.getMonth() &&
-      year === today.getFullYear();
+    const isPast = dStr < bdToday.dateStr;
+    const isToday = dStr === bdToday.dateStr;
     const isSelected = selectedDate === dStr;
 
     calendarCells.push({

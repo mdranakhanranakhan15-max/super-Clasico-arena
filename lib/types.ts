@@ -1,10 +1,17 @@
-export type SportType = 'Football Turf' | 'Cricket Pitch' | 'Badminton Court' | 'Swimming Pool';
+export type SportType =
+  | 'Football Turf'
+  | 'Long Pitch Cricket'
+  | 'Badminton Court'
+  | 'Short Pitch Cricket'
+  | 'Swimming Pool';
 
-export type BookingStatus = 'Pending' | 'Approved' | 'Cancelled';
+export type PitchGroup = 'main-turf' | 'court-turf' | 'pool';
+
+export type BookingStatus = 'pending' | 'approved' | 'rejected';
 
 export type PaymentStatus = 'Advance Paid (50%)' | 'Paid in Full (100%)' | 'Pay at Venue (Pending)';
 
-export type PaymentMethod = 'bKash' | 'Nagad' | 'Stripe / Credit Card' | 'Apple Pay' | 'Cash at Venue';
+export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket' | 'Cash';
 
 export interface Booking {
   id: string;
@@ -18,8 +25,8 @@ export interface Booking {
   totalPrice: number;
   advanceAmount: number;
   paymentStatus: PaymentStatus;
-  paymentMethod?: PaymentMethod;
-  transactionId?: string;
+  paymentMethod: PaymentMethod;
+  transactionId: string;
   status: BookingStatus;
   notes?: string;
   createdAt: string; // ISO string
@@ -28,11 +35,13 @@ export interface Booking {
 export interface Facility {
   id: string;
   name: SportType;
+  pitchGroup: PitchGroup;
   title: string;
   tagline: string;
   description: string;
   pricePerHour: number;
   peakPricePerHour?: number;
+  comingSoon?: boolean;
   image: string;
   specs: {
     dimensions: string;
@@ -44,9 +53,46 @@ export interface Facility {
   iconName: string;
 }
 
+export interface ComingSoonVenue {
+  id: string;
+  name: string;
+  category: string;
+  tagline: string;
+  description: string;
+  image: string;
+  features: string[];
+  iconName: 'UtensilsCrossed' | 'Coffee' | 'CupSoda';
+}
+
 export interface TimeSlotConfig {
   id: string;
   time: string;
-  category: 'Morning' | 'Day' | 'Evening' | 'Prime Night' | 'Late Night';
+  category: 'Morning' | 'Day' | 'Afternoon' | 'Evening' | 'Prime Night' | 'Late Night' | 'Midnight';
   peak: boolean;
+  price?: number;
+}
+
+export interface ReviewItem {
+  id: string;
+  name: string;
+  facility: string;
+  rating: number;
+  comment: string;
+  createdAt: string;
+}
+
+export type AdminRole = 'main_admin' | 'staff';
+
+export interface AdminPermissions {
+  canEdit: boolean;
+  canDelete: boolean;
+  canManualBook: boolean;
+}
+
+export interface AdminUserProfile {
+  id: string;
+  username: string;
+  role: AdminRole;
+  permissions: AdminPermissions;
+  createdAt: string;
 }

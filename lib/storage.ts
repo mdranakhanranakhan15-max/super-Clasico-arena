@@ -1,28 +1,31 @@
 import { Booking, BookingStatus, SportType } from './types';
-import { INITIAL_BOOKINGS } from './data';
+import { INITIAL_BOOKINGS, getConflictingSports } from './data';
 
 // In-Memory singleton store
 declare global {
   // eslint-disable-next-line no-var
-  var __PLAYGRID_BOOKINGS__: Booking[] | undefined;
+  var __SUPER_CLASICO_BOOKINGS__: Booking[] | undefined;
 }
 
-if (!global.__PLAYGRID_BOOKINGS__) {
-  global.__PLAYGRID_BOOKINGS__ = [...INITIAL_BOOKINGS];
+if (!global.__SUPER_CLASICO_BOOKINGS__) {
+  global.__SUPER_CLASICO_BOOKINGS__ = [...INITIAL_BOOKINGS];
 }
 
 export function getBookings(): Booking[] {
-  return global.__PLAYGRID_BOOKINGS__ || [...INITIAL_BOOKINGS];
+  return global.__SUPER_CLASICO_BOOKINGS__ || [...INITIAL_BOOKINGS];
 }
 
 export function getBookingsByDateAndSport(date: string, sport: SportType): Booking[] {
   const current = getBookings();
-  return current.filter((b) => b.date === date && b.sport === sport && b.status !== 'Cancelled');
+  const conflictingSports = getConflictingSports(sport);
+  return current.filter(
+    (b) => b.date === date && conflictingSports.includes(b.sport) && b.status === 'approved'
+  );
 }
 
 export function getBookedSlotsForDateAndSport(date: string, sport: SportType): string[] {
   const matching = getBookingsByDateAndSport(date, sport);
-  return matching.map((b) => b.timeSlot);
+  return Array.from(new Set(matching.map((b) => b.timeSlot)));
 }
 
 export function createBooking(
@@ -32,31 +35,32 @@ export function createBooking(
   }
 ): { success: boolean; booking?: Booking; error?: string } {
   const current = getBookings();
+  const conflictingSports = getConflictingSports(data.sport);
 
-  // Guard against double booking the exact same date, sport, and slot!
-  const isAlreadyBooked = current.some(
+  // Only approved bookings on the same pitch group block a slot from being booked
+  const conflict = current.find(
     (b) =>
       b.date === data.date &&
-      b.sport === data.sport &&
+      conflictingSports.includes(b.sport) &&
       b.timeSlot === data.timeSlot &&
-      b.status !== 'Cancelled'
+      b.status === 'approved'
   );
 
-  if (isAlreadyBooked) {
+  if (conflict) {
     return {
       success: false,
-      error: `Sorry, slot "${data.timeSlot}" for ${data.sport} on ${data.date} was just booked by another player. Please select another slot.`,
+      error: `This pitch is already booked for ${conflict.sport} at this time slot.`,
     };
   }
 
   const newBooking: Booking = {
     ...data,
     id: data.id || `BK-${Math.floor(1000 + Math.random() * 9000)}`,
-    status: data.status || 'Approved', // Advance payments are automatically Approved
+    status: data.status || 'pending',
     createdAt: new Date().toISOString(),
   };
 
-  global.__PLAYGRID_BOOKINGS__ = [newBooking, ...current];
+  global.__SUPER_CLASICO_BOOKINGS__ = [newBooking, ...current];
   return { success: true, booking: newBooking };
 }
 
@@ -71,18 +75,18 @@ export function updateBookingStatus(id: string, status: BookingStatus): Booking 
   };
 
   current[index] = updated;
-  global.__PLAYGRID_BOOKINGS__ = [...current];
+  global.__SUPER_CLASICO_BOOKINGS__ = [...current];
   return updated;
 }
 
 export function deleteBooking(id: string): boolean {
   const current = getBookings();
   const initialLength = current.length;
-  global.__PLAYGRID_BOOKINGS__ = current.filter((b) => b.id !== id);
-  return global.__PLAYGRID_BOOKINGS__.length < initialLength;
+  global.__SUPER_CLASICO_BOOKINGS__ = current.filter((b) => b.id !== id);
+  return global.__SUPER_CLASICO_BOOKINGS__.length < initialLength;
 }
 
 export function resetBookings(): Booking[] {
-  global.__PLAYGRID_BOOKINGS__ = [...INITIAL_BOOKINGS];
-  return global.__PLAYGRID_BOOKINGS__;
+  global.__SUPER_CLASICO_BOOKINGS__ = [...INITIAL_BOOKINGS];
+  return global.__SUPER_CLASICO_BOOKINGS__;
 }

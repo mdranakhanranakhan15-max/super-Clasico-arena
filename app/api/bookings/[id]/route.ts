@@ -1,10 +1,32 @@
 import { NextRequest, NextResponse } from 'next/server';
+import mongoose from 'mongoose';
 import { connectDB } from '@/lib/mongodb';
+import { getAuthenticatedAdmin } from '@/lib/adminAuth';
 import Booking from '@/models/Booking';
-import { BookingStatus, PaymentStatus } from '@/lib/types';
+import { getPitchGroupKey } from '@/lib/data';
+import { BookingStatus } from '@/lib/types';
+
+export const dynamic = 'force-dynamic';
+
+function getBookingSportLabel(b: Record<string, any>): string {
+  return String(b.sport || b.facilityName || b.facilityId || '').trim();
+}
+
+function normalizeTimeSlot(slot: string): string {
+  return String(slot || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
 
 interface RouteParams {
   params: Promise<{ id: string }>;
+}
+
+const VALID_STATUSES: BookingStatus[] = ['pending', 'approved', 'rejected'];
+
+function buildBookingFilter(id: string) {
+  if (mongoose.Types.ObjectId.isValid(id)) {
+    return { $or: [{ id }, { _id: id }] };
+  }
+  return { id };
 }
 
 /**
@@ -16,7 +38,7 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
     await connectDB();
     const { id } = await params;
 
-    const booking = await Booking.findOne({ id }).lean();
+    const booking = await Booking.findOne(buildBookingFilter(id)).lean();
 
     if (!booking) {
       return NextResponse.json(
@@ -37,26 +59,82 @@ export async function GET(req: NextRequest, { params }: RouteParams) {
 
 /**
  * PATCH /api/bookings/[id]
- * Update a specific booking by ID
+ * Update a specific booking by ID (e.g., approve or reject a pending booking)
  */
 export async function PATCH(req: NextRequest, { params }: RouteParams) {
   try {
+    const admin = await getAuthenticatedAdmin(req);
+    if (!admin) {
+      return NextResponse.json(
+        { success: false, message: 'Unauthorized. Please sign in to the Admin Panel.' },
+        { status: 401 }
+      );
+    }
+    if (admin.role !== 'main_admin' && !admin.permissions.canEdit) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden. You do not have permission to approve or reject bookings.' },
+        { status: 403 }
+      );
+    }
+
     await connectDB();
     const { id } = await params;
     const body = await req.json();
 
-    const updated = await Booking.findOneAndUpdate(
-      { id },
-      { $set: body },
-      { new: true, runValidators: true }
-    );
+    if (body.status !== undefined && !VALID_STATUSES.includes(body.status as BookingStatus)) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Invalid status. Allowed values: pending, approved, rejected.',
+        },
+        { status: 400 }
+      );
+    }
 
-    if (!updated) {
+    const filter = buildBookingFilter(id);
+    const existing = await Booking.findOne(filter);
+
+    if (!existing) {
       return NextResponse.json(
         { success: false, message: `Booking with ID "${id}" not found` },
         { status: 404 }
       );
     }
+
+    // Prevent approving two bookings for the same date, timeSlot, and normalized pitchGroupKey
+    if (body.status === 'approved') {
+      const targetPitchKey = getPitchGroupKey(getBookingSportLabel(existing));
+      const targetSlotNorm = normalizeTimeSlot(existing.timeSlot);
+      const approvedOnDate = await Booking.find({
+        id: { $ne: existing.id },
+        date: existing.date,
+        status: { $regex: /^approved$/i },
+      }).lean();
+
+      const conflict = approvedOnDate.find(
+        (b: any) =>
+          normalizeTimeSlot(b.timeSlot) === targetSlotNorm &&
+          getPitchGroupKey(getBookingSportLabel(b)) === targetPitchKey
+      );
+
+      if (conflict) {
+        const conflictMsg = `This pitch is already booked for ${getBookingSportLabel(conflict)} at this time slot.`;
+        return NextResponse.json(
+          {
+            success: false,
+            error: conflictMsg,
+            message: conflictMsg,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    const updated = await Booking.findOneAndUpdate(
+      filter,
+      { $set: body },
+      { new: true, runValidators: true }
+    );
 
     return NextResponse.json({
       success: true,
@@ -78,10 +156,24 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
  */
 export async function DELETE(req: NextRequest, { params }: RouteParams) {
   try {
+    const admin = await getAuthenticatedAdmin(req);
+    if (!admin) {
+      return NextResponse.json(
+        { success: false, message: 'Unauthorized. Please sign in to the Admin Panel.' },
+        { status: 401 }
+      );
+    }
+    if (admin.role !== 'main_admin' && !admin.permissions.canDelete) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden. You do not have permission to delete bookings.' },
+        { status: 403 }
+      );
+    }
+
     await connectDB();
     const { id } = await params;
 
-    const deleted = await Booking.findOneAndDelete({ id });
+    const deleted = await Booking.findOneAndDelete(buildBookingFilter(id));
 
     if (!deleted) {
       return NextResponse.json(

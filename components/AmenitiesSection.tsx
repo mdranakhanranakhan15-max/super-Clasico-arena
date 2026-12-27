@@ -29,9 +29,10 @@ export default function AmenitiesSection() {
     },
     {
       icon: Coffee,
-      title: 'Sports Cafe & Juice Bar',
-      desc: 'Pre/post workout protein shakes, energy drinks, gourmet coffee, and healthy snacks.',
+      title: 'Rooftop Dining, Cafe & Juice Bar',
+      desc: 'Upcoming rooftop restaurant, specialty sports cafe, and fresh cold-pressed juice bar for post-match recovery.',
       color: 'text-cyan-400 bg-cyan-500/10 border-cyan-500/20',
+      badge: 'Coming Soon',
     },
     {
       icon: ShieldAlert,
@@ -92,8 +93,15 @@ export default function AmenitiesSection() {
                 transition={{ duration: 0.5, delay: index * 0.05 }}
                 className="p-6 rounded-2xl glass-card border border-white/5 hover:border-white/20 hover:scale-[1.02] transition-all duration-300"
               >
-                <div className={`w-12 h-12 rounded-xl border flex items-center justify-center mb-4 ${item.color}`}>
-                  <Icon className="w-6 h-6" />
+                <div className="flex items-start justify-between gap-2 mb-4">
+                  <div className={`w-12 h-12 rounded-xl border flex items-center justify-center ${item.color}`}>
+                    <Icon className="w-6 h-6" />
+                  </div>
+                  {'badge' in item && item.badge && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-amber-500/15 text-amber-300 border border-amber-500/30">
+                      {item.badge}
+                    </span>
+                  )}
                 </div>
                 <h3 className="text-base font-bold text-white mb-2">{item.title}</h3>
                 <p className="text-xs sm:text-sm text-slate-400 leading-relaxed">{item.desc}</p>

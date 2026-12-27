@@ -1,9 +1,10 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
-import { SportType } from '@/lib/types';
+import { PitchGroup, SportType } from '@/lib/types';
 
 export interface IFacilityDocument extends Document {
   id: string;
   name: SportType;
+  pitchGroup: PitchGroup;
   title: string;
   tagline: string;
   description: string;
@@ -32,7 +33,12 @@ const FacilitySchema = new Schema<IFacilityDocument>(
     name: {
       type: String,
       required: true,
-      enum: ['Football Turf', 'Cricket Pitch', 'Badminton Court', 'Swimming Pool'],
+      trim: true,
+    },
+    pitchGroup: {
+      type: String,
+      required: true,
+      enum: ['main-turf', 'court-turf', 'pool'],
     },
     title: { type: String, required: true },
     tagline: { type: String, required: true },
@@ -63,8 +69,17 @@ const FacilitySchema = new Schema<IFacilityDocument>(
   }
 );
 
+const existingFacilityModel = mongoose.models.Facility as Model<IFacilityDocument> | undefined;
+const existingNamePath = existingFacilityModel?.schema?.path('name') as
+  | { enumValues?: string[] }
+  | undefined;
+if (existingFacilityModel && existingNamePath?.enumValues && existingNamePath.enumValues.length > 0) {
+  mongoose.deleteModel('Facility');
+}
+
 const Facility: Model<IFacilityDocument> =
-  mongoose.models.Facility || mongoose.model<IFacilityDocument>('Facility', FacilitySchema);
+  (mongoose.models.Facility as Model<IFacilityDocument>) ||
+  mongoose.model<IFacilityDocument>('Facility', FacilitySchema);
 
 export default Facility;
 

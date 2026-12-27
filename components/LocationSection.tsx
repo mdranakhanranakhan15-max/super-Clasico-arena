@@ -6,12 +6,34 @@ import {
   MapPin,
   Clock,
   Phone,
-  Mail,
   Navigation,
   MessageCircle,
   ExternalLink,
   Facebook,
+  Instagram,
 } from 'lucide-react';
+
+const WHATSAPP_URL = 'https://wa.me/8801623630930';
+const MAPS_URL = 'https://maps.app.goo.gl/BdmvhzgAiwaTHVUt8';
+const FACEBOOK_URL =
+  'https://www.facebook.com/people/Super-Cl%C3%A1sico-Arena/61593950249948/?mibextid=wwXIfr&rdid=zsIgAcpiNOyW1HER&share_url=https%3A%2F%2Fwww.facebook.com%2Fshare%2F1A1u4jCoTB%2F%3Fmibextid%3DwwXIfr';
+const INSTAGRAM_URL =
+  'https://www.instagram.com/super_classico_arena?fqnt=bHk1dGllZWRiaGp1';
+const TIKTOK_URL =
+  'https://www.tiktok.com/@supar_clasico_arena?_r=1&_t=ZS-9CIb6Jiy5d0';
+
+function TikTokIcon({ className = 'w-5 h-5' }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="currentColor"
+      aria-hidden="true"
+      className={className}
+    >
+      <path d="M19.59 6.69a4.83 4.83 0 0 1-3.77-4.25V2h-3.45v13.67a2.89 2.89 0 0 1-5.2 1.74 2.89 2.89 0 0 1 2.31-4.64 2.93 2.93 0 0 1 .88.13V9.4a6.84 6.84 0 0 0-1-.05A6.33 6.33 0 0 0 5 20.1a6.34 6.34 0 0 0 10.86-4.43v-7a8.16 8.16 0 0 0 4.77 1.52v-3.4a4.85 4.85 0 0 1-1-.1z" />
+    </svg>
+  );
+}
 
 export default function LocationSection() {
   return (
@@ -44,12 +66,8 @@ export default function LocationSection() {
               <h3 className="text-xl font-bold text-white mb-4">Opening Hours</h3>
               <div className="space-y-3 text-sm">
                 <div className="flex justify-between py-2 border-b border-white/5">
-                  <span className="text-slate-400">Monday – Friday</span>
-                  <span className="font-semibold text-white">06:00 AM – 12:00 AM</span>
-                </div>
-                <div className="flex justify-between py-2 border-b border-white/5">
-                  <span className="text-slate-400">Saturday & Sunday</span>
-                  <span className="font-semibold text-emerald-400">06:00 AM – 01:00 AM</span>
+                  <span className="text-slate-400">Every Day (Mon – Sun)</span>
+                  <span className="font-semibold text-emerald-400">Open 24 Hours</span>
                 </div>
                 <div className="flex justify-between py-2 border-b border-white/5">
                   <span className="text-slate-400">Public Holidays</span>
@@ -82,29 +100,15 @@ export default function LocationSection() {
                 <div className="flex items-start gap-3">
                   <MessageCircle className="w-5 h-5 text-emerald-400 shrink-0 mt-0.5" />
                   <div>
-                    <span className="block text-xs text-slate-400">WhatsApp Instant Support</span>
+                    <span className="block text-xs text-slate-400">WhatsApp & Phone Hotline</span>
                     <a
-                      href="https://wa.me/8801700123456"
+                      href={WHATSAPP_URL}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="font-bold text-white hover:text-emerald-400 transition-colors flex items-center gap-1"
                     >
-                      <span>+880 1700-123456</span>
+                      <span>+880 1623-630930</span>
                       <ExternalLink className="w-3 h-3 text-slate-400" />
-                    </a>
-                  </div>
-                </div>
-
-                {/* Gmail */}
-                <div className="flex items-start gap-3">
-                  <Mail className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
-                  <div>
-                    <span className="block text-xs text-slate-400">Official Gmail Helpdesk</span>
-                    <a
-                      href="mailto:contact.playgrid@gmail.com"
-                      className="font-bold text-white hover:text-rose-400 transition-colors break-all"
-                    >
-                      contact.playgrid@gmail.com
                     </a>
                   </div>
                 </div>
@@ -115,12 +119,46 @@ export default function LocationSection() {
                   <div>
                     <span className="block text-xs text-slate-400">Facebook Page</span>
                     <a
-                      href="https://facebook.com/playgridarena"
+                      href={FACEBOOK_URL}
                       target="_blank"
-                      rel="noreferrer"
+                      rel="noopener noreferrer"
                       className="font-bold text-white hover:text-blue-400 transition-colors flex items-center gap-1"
                     >
-                      <span>facebook.com/playgridarena</span>
+                      <span>Super Clásico Arena</span>
+                      <ExternalLink className="w-3 h-3 text-slate-400" />
+                    </a>
+                  </div>
+                </div>
+
+                {/* Instagram */}
+                <div className="flex items-start gap-3">
+                  <Instagram className="w-5 h-5 text-pink-400 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="block text-xs text-slate-400">Instagram</span>
+                    <a
+                      href={INSTAGRAM_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-white hover:text-pink-400 transition-colors flex items-center gap-1"
+                    >
+                      <span>@super_classico_arena</span>
+                      <ExternalLink className="w-3 h-3 text-slate-400" />
+                    </a>
+                  </div>
+                </div>
+
+                {/* TikTok */}
+                <div className="flex items-start gap-3">
+                  <TikTokIcon className="w-5 h-5 text-cyan-300 shrink-0 mt-0.5" />
+                  <div>
+                    <span className="block text-xs text-slate-400">TikTok</span>
+                    <a
+                      href={TIKTOK_URL}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="font-bold text-white hover:text-cyan-300 transition-colors flex items-center gap-1"
+                    >
+                      <span>@supar_clasico_arena</span>
                       <ExternalLink className="w-3 h-3 text-slate-400" />
                     </a>
                   </div>
@@ -130,9 +168,9 @@ export default function LocationSection() {
 
             <div className="mt-6 pt-4 border-t border-white/10">
               <a
-                href="https://wa.me/8801700123456"
+                href={WHATSAPP_URL}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="w-full py-2.5 rounded-xl bg-emerald-600/20 hover:bg-emerald-600/30 border border-emerald-500/40 text-emerald-300 font-bold text-xs flex items-center justify-center gap-2 transition-all"
               >
                 <MessageCircle className="w-4 h-4" />
@@ -155,26 +193,29 @@ export default function LocationSection() {
               </div>
               <h3 className="text-xl font-bold text-white mb-4">Arena Address</h3>
               <p className="text-sm text-slate-300 leading-relaxed mb-4">
-                <strong>PlayGrid Sports Complex</strong><br />
-                Plot 42, Grand Stadium Avenue, Sector 8<br />
-                Sports City, Metro Central
+                <strong>Super Clasico Arena</strong><br />
+                Eklashpur Bazar, Begumganj, Noakhali
               </p>
 
-              <div className="p-3 rounded-xl bg-white/[0.04] border border-white/5 text-xs text-slate-300 space-y-1">
-                <p>🚗 <strong>Parking:</strong> Gate 2 (Free 100+ vehicles)</p>
-                <p>🚇 <strong>Metro:</strong> Sports City Metro (Exit 3, 200m)</p>
-              </div>
+              <iframe
+                src="https://maps.google.com/maps?q=Super%20Classico%20Arena%2C%20Eklaspur%20Bazar%2C%20Beside%20Of%20Union%20Council%2C%20Begumganj%2C%20Noakhali&t=&z=16&ie=UTF8&iwloc=&output=embed"
+                title="Super Classico Arena Location Map"
+                className="w-full h-44 rounded-xl border border-white/10"
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                allowFullScreen
+              />
             </div>
 
             <div className="mt-6 pt-4 border-t border-white/10">
               <a
-                href="https://maps.google.com"
+                href={MAPS_URL}
                 target="_blank"
-                rel="noreferrer"
+                rel="noopener noreferrer"
                 className="w-full py-2.5 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-white font-bold text-xs flex items-center justify-center gap-2 transition-all"
               >
                 <Navigation className="w-4 h-4 text-emerald-400" />
-                <span>Open in Google Maps</span>
+                <span>Get Directions on Google Maps</span>
                 <ExternalLink className="w-3.5 h-3.5 text-slate-400" />
               </a>
             </div>

@@ -13,8 +13,9 @@ export interface IBookingDocument extends Document {
   totalPrice: number;
   advanceAmount: number;
   paymentStatus: PaymentStatus;
-  paymentMethod?: PaymentMethod;
-  transactionId?: string;
+  paymentMethod: PaymentMethod;
+  transactionId: string;
+  packageOption?: string;
   status: BookingStatus;
   notes?: string;
   createdAt: Date;
@@ -48,7 +49,7 @@ const BookingSchema = new Schema<IBookingDocument>(
     sport: {
       type: String,
       required: [true, 'Sport arena selection is required'],
-      enum: ['Football Turf', 'Cricket Pitch', 'Badminton Court', 'Swimming Pool'],
+      trim: true,
     },
     date: {
       type: String,
@@ -81,17 +82,22 @@ const BookingSchema = new Schema<IBookingDocument>(
     },
     paymentMethod: {
       type: String,
-      enum: ['bKash', 'Nagad', 'Stripe / Credit Card', 'Apple Pay', 'Cash at Venue'],
-      default: 'bKash',
+      enum: ['bKash', 'Nagad', 'Rocket', 'Cash'],
+      required: [true, 'Payment method is required'],
     },
     transactionId: {
+      type: String,
+      required: [true, 'Transaction ID is required'],
+      trim: true,
+    },
+    packageOption: {
       type: String,
       trim: true,
     },
     status: {
       type: String,
-      enum: ['Pending', 'Approved', 'Cancelled'],
-      default: 'Approved',
+      enum: ['pending', 'approved', 'rejected'],
+      default: 'pending',
       index: true,
     },
     notes: {
@@ -115,8 +121,27 @@ const BookingSchema = new Schema<IBookingDocument>(
 // Compound index to quickly verify conflicting slot bookings
 BookingSchema.index({ date: 1, sport: 1, timeSlot: 1 });
 
+// Refresh cached Mongoose model in dev hot-reload if an older restrictive enum is still attached
+const existingBookingModel = mongoose.models.Booking as Model<IBookingDocument> | undefined;
+const existingSportPath = existingBookingModel?.schema?.path('sport') as
+  | { enumValues?: string[] }
+  | undefined;
+const existingPaymentPath = existingBookingModel?.schema?.path('paymentMethod') as
+  | { enumValues?: string[] }
+  | undefined;
+const hasPackageOptionPath = Boolean(existingBookingModel?.schema?.path('packageOption'));
+if (
+  existingBookingModel &&
+  ((existingSportPath?.enumValues && existingSportPath.enumValues.length > 0) ||
+    (existingPaymentPath?.enumValues && !existingPaymentPath.enumValues.includes('Cash')) ||
+    !hasPackageOptionPath)
+) {
+  mongoose.deleteModel('Booking');
+}
+
 const Booking: Model<IBookingDocument> =
-  mongoose.models.Booking || mongoose.model<IBookingDocument>('Booking', BookingSchema);
+  (mongoose.models.Booking as Model<IBookingDocument>) ||
+  mongoose.model<IBookingDocument>('Booking', BookingSchema);
 
 export default Booking;
 

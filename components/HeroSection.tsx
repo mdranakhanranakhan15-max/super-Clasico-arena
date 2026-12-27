@@ -1,12 +1,13 @@
 'use client';
 
-import React from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import Image from 'next/image';
 import { motion } from 'framer-motion';
 import {
   Calendar,
   Flame,
   Trophy,
+  Target,
   Zap,
   Waves,
   Star,
@@ -15,8 +16,48 @@ import {
   Sparkles,
   Play,
 } from 'lucide-react';
+import { useBookings } from '@/context/BookingContext';
+
+interface LiveStats {
+  matchesPlayed: number;
+  reviewCount: number;
+  averageRating: number;
+}
 
 export default function HeroSection() {
+  const { bookings } = useBookings();
+  const [stats, setStats] = useState<LiveStats | null>(null);
+
+  const fetchStats = useCallback(async () => {
+    try {
+      const res = await fetch('/api/stats', { cache: 'no-store' });
+      if (!res.ok) return;
+      const data = await res.json();
+      setStats({
+        matchesPlayed: typeof data.matchesPlayed === 'number' ? data.matchesPlayed : 0,
+        reviewCount: typeof data.reviewCount === 'number' ? data.reviewCount : 0,
+        averageRating: typeof data.averageRating === 'number' ? data.averageRating : 0,
+      });
+    } catch {
+      // Keep previous stats on transient network failure
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchStats();
+  }, [fetchStats, bookings]);
+
+  useEffect(() => {
+    const handleRefresh = () => {
+      fetchStats();
+    };
+    window.addEventListener('super-clasico:stats-updated', handleRefresh);
+    window.addEventListener('focus', handleRefresh);
+    return () => {
+      window.removeEventListener('super-clasico:stats-updated', handleRefresh);
+      window.removeEventListener('focus', handleRefresh);
+    };
+  }, [fetchStats]);
   const containerVariants = {
     hidden: { opacity: 0 },
     visible: {
@@ -39,8 +80,9 @@ export default function HeroSection() {
 
   const sportsPills = [
     { name: 'Football Turf', icon: Flame, color: 'from-emerald-500 to-teal-500', border: 'border-emerald-500/40' },
-    { name: 'Cricket Pitch', icon: Trophy, color: 'from-amber-500 to-yellow-500', border: 'border-amber-500/40' },
+    { name: 'Long Pitch Cricket', icon: Trophy, color: 'from-amber-500 to-yellow-500', border: 'border-amber-500/40' },
     { name: 'Badminton Court', icon: Zap, color: 'from-cyan-500 to-blue-500', border: 'border-cyan-500/40' },
+    { name: 'Short Pitch Cricket', icon: Target, color: 'from-orange-500 to-amber-500', border: 'border-orange-500/40' },
     { name: 'Swimming Pool', icon: Waves, color: 'from-sky-500 to-indigo-500', border: 'border-sky-500/40' },
   ];
 
@@ -50,7 +92,7 @@ export default function HeroSection() {
       <div className="absolute inset-0 z-0">
         <Image
           src="https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=2400&q=85"
-          alt="PlayGrid Floodlit Sports Stadium"
+          alt="Super Clasico Arena Floodlit Sports Stadium"
           fill
           priority
           className="object-cover object-center scale-105 animate-pulse-slow brightness-50 contrast-125"
@@ -90,15 +132,16 @@ export default function HeroSection() {
             <Sparkles className="w-3.5 h-3.5 text-amber-400" />
           </motion.div>
 
-          {/* Animated Main Title */}
+          {/* Animated Main Logo */}
           <motion.h1
             variants={itemVariants}
-            className="text-4xl sm:text-6xl md:text-7xl lg:text-8xl font-black tracking-tight text-white leading-[1.05] mb-6 uppercase"
+            className="w-full flex justify-center"
           >
-            <span className="block drop-shadow-2xl text-slate-100">PlayGrid</span>
-            <span className="bg-gradient-to-r from-emerald-400 via-teal-300 to-amber-400 bg-clip-text text-transparent drop-shadow-lg">
-              Smart Sports Arena
-            </span>
+            <img
+              src="/logo.png"
+              alt="Super Clasico Arena"
+              className="mx-auto my-2 w-80 sm:w-[420px] md:w-[520px] lg:w-[580px] h-auto object-contain drop-shadow-2xl"
+            />
           </motion.h1>
 
           {/* Catchy Sports Tagline */}
@@ -112,7 +155,7 @@ export default function HeroSection() {
           {/* Quick Sport Pills */}
           <motion.div
             variants={itemVariants}
-            className="grid grid-cols-2 sm:grid-cols-4 gap-3 w-full max-w-3xl mb-10"
+            className="flex flex-wrap items-center justify-center gap-3 w-full max-w-4xl mb-10"
           >
             {sportsPills.map((sport) => {
               const Icon = sport.icon;
@@ -159,28 +202,43 @@ export default function HeroSection() {
             className="w-full max-w-4xl grid grid-cols-2 md:grid-cols-4 gap-3.5 sm:gap-4 pt-8 border-t border-white/15"
           >
             <div className="flex flex-col items-center p-4 rounded-2xl glass-card border border-white/10 shadow-lg">
-              <span className="text-2xl sm:text-3xl font-black text-emerald-400">4+</span>
+              <span className="text-2xl sm:text-3xl font-black text-emerald-400">5+</span>
               <span className="text-[11px] text-slate-300 uppercase tracking-wider font-bold mt-1">
                 Multi-Sport Arenas
               </span>
             </div>
 
             <div className="flex flex-col items-center p-4 rounded-2xl glass-card border border-white/10 shadow-lg">
-              <span className="text-2xl sm:text-3xl font-black text-amber-400">50K+</span>
+              <span className="text-2xl sm:text-3xl font-black text-amber-400">
+                {stats ? stats.matchesPlayed.toLocaleString('en-US') : '—'}
+              </span>
               <span className="text-[11px] text-slate-300 uppercase tracking-wider font-bold mt-1">
                 Matches Played
               </span>
             </div>
 
-            <div className="flex flex-col items-center p-4 rounded-2xl glass-card border border-white/10 shadow-lg">
+            <a
+              href="#reviews"
+              className="flex flex-col items-center p-4 rounded-2xl glass-card border border-white/10 hover:border-amber-400/40 transition-colors shadow-lg"
+            >
               <div className="flex items-center gap-1">
-                <span className="text-2xl sm:text-3xl font-black text-teal-300">4.9</span>
+                <span className="text-2xl sm:text-3xl font-black text-teal-300">
+                  {stats
+                    ? stats.reviewCount > 0
+                      ? stats.averageRating.toFixed(1)
+                      : '0.0'
+                    : '—'}
+                </span>
                 <Star className="w-4 h-4 fill-amber-400 text-amber-400 inline" />
               </div>
               <span className="text-[11px] text-slate-300 uppercase tracking-wider font-bold mt-1">
-                1,200+ Reviews
+                {stats
+                  ? `${stats.reviewCount.toLocaleString('en-US')} ${
+                      stats.reviewCount === 1 ? 'Review' : 'Reviews'
+                    }`
+                  : 'Reviews'}
               </span>
-            </div>
+            </a>
 
             <div className="flex flex-col items-center p-4 rounded-2xl glass-card border border-white/10 shadow-lg">
               <span className="text-2xl sm:text-3xl font-black text-sky-400">100%</span>

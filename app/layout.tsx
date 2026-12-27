@@ -3,24 +3,24 @@ import './globals.css';
 import { BookingProvider } from '@/context/BookingContext';
 
 export const metadata: Metadata = {
-  title: 'PlayGrid - Smart Sports Arena Booking',
+  title: 'Super Clasico Arena - Sports Arena Booking',
   description:
-    'PlayGrid is the smart sports arena booking platform. Reserve FIFA standard football turf, professional cricket pitch, BWF badminton court, and Olympic-style swimming pool slots in seconds.',
+    'Book world-class FIFA standard football turf, professional cricket pitch, BWF badminton court, and Olympic-style swimming pool at Super Clasico Arena.',
   keywords: 'turf booking, sports arena, football turf, box cricket, badminton court, swimming pool, sports venue booking',
-  authors: [{ name: 'PlayGrid' }],
+  authors: [{ name: 'Super Clasico Arena' }],
   openGraph: {
-    title: 'PlayGrid - Smart Sports Arena Booking',
+    title: 'Super Clasico Arena - Sports Arena Booking',
     description:
-      'PlayGrid is the smart sports arena booking platform. Reserve FIFA standard football turf, professional cricket pitch, BWF badminton court, and Olympic-style swimming pool slots in seconds.',
-    url: process.env.NEXT_PUBLIC_APP_URL || 'https://playgrid.vercel.app',
-    siteName: 'PlayGrid',
+      'Book world-class FIFA standard football turf, professional cricket pitch, BWF badminton court, and Olympic-style swimming pool at Super Clasico Arena.',
+    url: process.env.NEXT_PUBLIC_APP_URL || 'https://super-clasico-arena.vercel.app',
+    siteName: 'Super Clasico Arena',
     type: 'website',
   },
   twitter: {
     card: 'summary_large_image',
-    title: 'PlayGrid - Smart Sports Arena Booking',
+    title: 'Super Clasico Arena - Sports Arena Booking',
     description:
-      'PlayGrid is the smart sports arena booking platform. Reserve FIFA standard football turf, professional cricket pitch, BWF badminton court, and Olympic-style swimming pool slots in seconds.',
+      'Book world-class FIFA standard football turf, professional cricket pitch, BWF badminton court, and Olympic-style swimming pool at Super Clasico Arena.',
   },
   icons: {
     icon: '/favicon.ico',

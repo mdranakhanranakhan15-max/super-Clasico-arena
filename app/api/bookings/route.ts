@@ -1,15 +1,38 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
+import { getAuthenticatedAdmin } from '@/lib/adminAuth';
 import Booking from '@/models/Booking';
-import { INITIAL_BOOKINGS } from '@/lib/data';
+import {
+  FACILITIES,
+  INITIAL_BOOKINGS,
+  getSlotPrice,
+  getPitchGroupKey,
+  isSlotInPast,
+} from '@/lib/data';
 import { BookingStatus, PaymentMethod, PaymentStatus, SportType } from '@/lib/types';
+
+export const dynamic = 'force-dynamic';
+
+const CUSTOMER_PAYMENT_METHODS: PaymentMethod[] = ['bKash', 'Nagad', 'Rocket'];
+const ADMIN_PAYMENT_METHODS: PaymentMethod[] = ['Cash', 'bKash', 'Nagad', 'Rocket'];
+const VALID_STATUSES: BookingStatus[] = ['pending', 'approved', 'rejected'];
+const CONFLICT_ERROR_MESSAGE =
+  'This time slot is already booked or pending approval on this pitch. Please choose another slot.';
+
+function getBookingSportLabel(b: Record<string, any>): string {
+  return String(b.sport || b.facilityName || b.facilityId || '').trim();
+}
+
+function normalizeTimeSlot(slot: string): string {
+  return String(slot || '').trim().replace(/\s+/g, ' ').toLowerCase();
+}
 
 /**
  * GET /api/bookings
  * Query parameters:
  *   - date (e.g. 2026-08-29)
  *   - sport (e.g. Football Turf)
- *   - status (e.g. Approved, Pending, Cancelled)
+ *   - status (e.g. approved, pending, rejected)
  */
 export async function GET(req: NextRequest) {
   try {
@@ -30,21 +53,53 @@ export async function GET(req: NextRequest) {
     const sport = searchParams.get('sport');
     const status = searchParams.get('status');
 
-    // If both date and sport are supplied, return matching bookings and booked slots list
+    // If both date and sport are supplied, return ALL active ('pending' AND 'approved') bookings
+    // across any facility sharing the same normalized pitch group key
     if (date && sport) {
-      const activeBookings = await Booking.find({
-        date,
-        sport: sport as SportType,
-        status: { $ne: 'Cancelled' },
+      const requestedPitchKey = getPitchGroupKey(sport);
+      const activeBookingsOnDate = await Booking.find({
+        date: String(date).trim(),
+        status: { $regex: /^(pending|approved)$/i },
       }).lean();
 
-      const bookedSlots = activeBookings.map((b) => b.timeSlot);
-
-      return NextResponse.json({
-        success: true,
-        bookedSlots,
-        bookings: activeBookings,
+      const matchingBookings = activeBookingsOnDate.filter((b: any) => {
+        const bookingPitchKey = getPitchGroupKey(getBookingSportLabel(b));
+        return bookingPitchKey === requestedPitchKey;
       });
+
+      const slotConflictMap: Record<string, string> = {};
+      const slotLockMap: Record<string, { sport: string; status: 'pending' | 'approved' }> = {};
+
+      for (const b of matchingBookings) {
+        const slot = String(b.timeSlot || '').trim();
+        const normalizedStatus: 'pending' | 'approved' =
+          String(b.status || '').trim().toLowerCase() === 'approved' ? 'approved' : 'pending';
+        const existingLock = slotLockMap[slot];
+
+        // If a slot has both (from legacy data), prefer 'approved' over 'pending'
+        if (!existingLock || (existingLock.status === 'pending' && normalizedStatus === 'approved')) {
+          const sportLabel = getBookingSportLabel(b);
+          slotConflictMap[slot] = sportLabel;
+          slotLockMap[slot] = { sport: sportLabel, status: normalizedStatus };
+        }
+      }
+
+      const bookedSlots = Object.keys(slotLockMap);
+
+      return NextResponse.json(
+        {
+          success: true,
+          bookedSlots,
+          slotConflictMap,
+          slotLockMap,
+          bookings: matchingBookings,
+        },
+        {
+          headers: {
+            'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+          },
+        }
+      );
     }
 
     // Build query filter
@@ -55,11 +110,18 @@ export async function GET(req: NextRequest) {
 
     const bookings = await Booking.find(query).sort({ createdAt: -1 }).lean();
 
-    return NextResponse.json({
-      success: true,
-      count: bookings.length,
-      bookings,
-    });
+    return NextResponse.json(
+      {
+        success: true,
+        count: bookings.length,
+        bookings,
+      },
+      {
+        headers: {
+          'Cache-Control': 'no-store, no-cache, must-revalidate, proxy-revalidate',
+        },
+      }
+    );
   } catch (error: any) {
     console.error('Error fetching bookings from MongoDB:', error);
     return NextResponse.json(
@@ -95,6 +157,8 @@ export async function POST(req: NextRequest) {
       paymentStatus,
       paymentMethod,
       transactionId,
+      status,
+      isManualBooking,
       notes,
       id,
     } = body;
@@ -110,27 +174,128 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    // Double-booking check: verify if an active reservation already exists for this date, sport, and timeSlot
-    const existingBooking = await Booking.findOne({
-      date: String(date).trim(),
-      sport: sport as SportType,
-      timeSlot: String(timeSlot).trim(),
-      status: { $ne: 'Cancelled' },
-    });
-
-    if (existingBooking) {
+    const targetFacility = FACILITIES.find((f) => f.name === sport);
+    if (targetFacility?.comingSoon) {
       return NextResponse.json(
         {
           success: false,
-          message: `Slot "${timeSlot}" for ${sport} on ${date} has already been reserved by another player. Please choose a different slot.`,
+          message: `${targetFacility.name} is coming soon and not open for booking yet.`,
+        },
+        { status: 400 }
+      );
+    }
+
+    // Strict past date & past time slot protection (Bangladesh Time / Asia/Dhaka)
+    if (isSlotInPast(String(date).trim(), String(timeSlot).trim())) {
+      return NextResponse.json(
+        {
+          success: false,
+          message: 'Cannot book a past date or a time slot that has already started.',
+        },
+        { status: 400 }
+      );
+    }
+
+    const isAdminManualRequest =
+      Boolean(isManualBooking) || status === 'approved' || paymentMethod === 'Cash';
+
+    if (isAdminManualRequest) {
+      const admin = await getAuthenticatedAdmin(req);
+      if (!admin) {
+        return NextResponse.json(
+          { success: false, message: 'Unauthorized. Admin sign-in required for manual bookings.' },
+          { status: 401 }
+        );
+      }
+      if (admin.role !== 'main_admin' && !admin.permissions.canManualBook) {
+        return NextResponse.json(
+          { success: false, message: 'Forbidden. You do not have permission to create manual bookings.' },
+          { status: 403 }
+        );
+      }
+
+      if (!paymentMethod || !ADMIN_PAYMENT_METHODS.includes(paymentMethod as PaymentMethod)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Please select a valid payment method: Cash, bKash, Nagad, or Rocket.',
+          },
+          { status: 400 }
+        );
+      }
+    } else {
+      if (!paymentMethod || !CUSTOMER_PAYMENT_METHODS.includes(paymentMethod as PaymentMethod)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Please select a valid payment method: bKash, Nagad, or Rocket.',
+          },
+          { status: 400 }
+        );
+      }
+
+      if (!transactionId || !String(transactionId).trim()) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Transaction ID (TrxID) is required to submit your booking.',
+          },
+          { status: 400 }
+        );
+      }
+    }
+
+    // Strict double-booking lock: BOTH 'pending' AND 'approved' bookings on the same date,
+    // timeSlot, and normalized pitchGroupKey immediately block any second booking.
+    const cleanDate = String(date).trim();
+    const cleanTimeSlot = String(timeSlot).trim();
+    const normalizedIncomingSlot = normalizeTimeSlot(cleanTimeSlot);
+    const incomingPitchKey = getPitchGroupKey(String(sport));
+
+    const existingActiveBookings = await Booking.find({
+      date: cleanDate,
+      status: { $regex: /^(pending|approved)$/i },
+    }).lean();
+
+    const conflictingBooking = existingActiveBookings.find((b: any) => {
+      const sameSlot = normalizeTimeSlot(b.timeSlot) === normalizedIncomingSlot;
+      const samePitch = getPitchGroupKey(getBookingSportLabel(b)) === incomingPitchKey;
+      return sameSlot && samePitch;
+    });
+
+    if (conflictingBooking) {
+      return NextResponse.json(
+        {
+          success: false,
+          error: CONFLICT_ERROR_MESSAGE,
+          message: CONFLICT_ERROR_MESSAGE,
         },
         { status: 409 }
       );
     }
 
-    const total = Number(totalPrice) || 50;
-    const advance = advanceAmount !== undefined ? Number(advanceAmount) : Math.round(total * 0.5);
+    const computedSlotPrice = getSlotPrice(sport as SportType, String(timeSlot).trim());
+    const usesDynamicServerPricing =
+      sport === 'Football Turf' ||
+      sport === 'Long Pitch Cricket' ||
+      sport === 'Short Pitch Cricket' ||
+      sport === 'Badminton Court';
+    const total = usesDynamicServerPricing
+      ? computedSlotPrice
+      : Number(totalPrice) || computedSlotPrice;
+    const resolvedPaymentStatus = (paymentStatus as PaymentStatus) || 'Advance Paid (50%)';
+    const advance =
+      resolvedPaymentStatus === 'Paid in Full (100%)'
+        ? total
+        : advanceAmount !== undefined
+        ? Number(advanceAmount)
+        : Math.round(total * 0.5);
     const bookingId = id || `BK-${Math.floor(1000 + Math.random() * 9000)}`;
+    const bookingStatus: BookingStatus = isAdminManualRequest ? 'approved' : 'pending';
+    const resolvedTrxId =
+      transactionId && String(transactionId).trim()
+        ? String(transactionId).trim()
+        : `CASH-${Math.floor(100000 + Math.random() * 900000)}`;
 
     const newBooking = await Booking.create({
       id: bookingId,
@@ -143,28 +308,31 @@ export async function POST(req: NextRequest) {
       durationHours: Number(durationHours) || 1,
       totalPrice: total,
       advanceAmount: advance,
-      paymentStatus: (paymentStatus as PaymentStatus) || 'Advance Paid (50%)',
-      paymentMethod: (paymentMethod as PaymentMethod) || 'bKash',
-      transactionId: transactionId || `TXN-BK-${Math.floor(10000 + Math.random() * 90000)}`,
-      status: 'Approved',
+      paymentStatus: resolvedPaymentStatus,
+      paymentMethod: paymentMethod as PaymentMethod,
+      transactionId: resolvedTrxId,
+      status: bookingStatus,
       notes: notes ? String(notes).trim() : undefined,
     });
 
     return NextResponse.json(
       {
         success: true,
-        message: 'Booking created successfully in MongoDB',
+        message: isAdminManualRequest
+          ? 'Manual booking created and approved!'
+          : 'Booking submitted! Your slot will be confirmed once the admin verifies your Transaction ID.',
         booking: newBooking,
       },
       { status: 201 }
     );
   } catch (error: any) {
-    console.error('Error creating booking in MongoDB:', error);
+    const errorMessage = error?.message || String(error);
+    console.error('Error creating booking in MongoDB:', errorMessage, error);
     return NextResponse.json(
       {
         success: false,
-        message: 'Failed to create booking in MongoDB',
-        error: error?.message || String(error),
+        message: `Failed to create booking: ${errorMessage}`,
+        error: errorMessage,
       },
       { status: 500 }
     );
@@ -177,6 +345,20 @@ export async function POST(req: NextRequest) {
  */
 export async function PATCH(req: NextRequest) {
   try {
+    const admin = await getAuthenticatedAdmin(req);
+    if (!admin) {
+      return NextResponse.json(
+        { success: false, message: 'Unauthorized. Please sign in to the Admin Panel.' },
+        { status: 401 }
+      );
+    }
+    if (admin.role !== 'main_admin' && !admin.permissions.canEdit) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden. You do not have permission to edit bookings.' },
+        { status: 403 }
+      );
+    }
+
     await connectDB();
     const body = await req.json();
     const { id, status, paymentStatus, notes } = body;
@@ -189,22 +371,59 @@ export async function PATCH(req: NextRequest) {
     }
 
     const updatePayload: Record<string, any> = {};
-    if (status) updatePayload.status = status as BookingStatus;
+    if (status) {
+      if (!VALID_STATUSES.includes(status as BookingStatus)) {
+        return NextResponse.json(
+          { success: false, message: 'Invalid status. Must be pending, approved, or rejected.' },
+          { status: 400 }
+        );
+      }
+      updatePayload.status = status as BookingStatus;
+    }
     if (paymentStatus) updatePayload.paymentStatus = paymentStatus as PaymentStatus;
     if (notes !== undefined) updatePayload.notes = notes;
 
-    const updated = await Booking.findOneAndUpdate(
-      { id },
-      { $set: updatePayload },
-      { new: true }
-    );
-
-    if (!updated) {
+    const existing = await Booking.findOne({ id });
+    if (!existing) {
       return NextResponse.json(
         { success: false, message: `Booking with ID "${id}" not found` },
         { status: 404 }
       );
     }
+
+    if (updatePayload.status === 'approved') {
+      const targetPitchKey = getPitchGroupKey(getBookingSportLabel(existing));
+      const targetSlotNorm = normalizeTimeSlot(existing.timeSlot);
+      const approvedOnDate = await Booking.find({
+        id: { $ne: existing.id },
+        date: existing.date,
+        status: { $regex: /^approved$/i },
+      }).lean();
+
+      const conflict = approvedOnDate.find(
+        (b: any) =>
+          normalizeTimeSlot(b.timeSlot) === targetSlotNorm &&
+          getPitchGroupKey(getBookingSportLabel(b)) === targetPitchKey
+      );
+
+      if (conflict) {
+        const conflictMsg = `This pitch is already booked for ${getBookingSportLabel(conflict)} at this time slot.`;
+        return NextResponse.json(
+          {
+            success: false,
+            error: conflictMsg,
+            message: conflictMsg,
+          },
+          { status: 409 }
+        );
+      }
+    }
+
+    const updated = await Booking.findOneAndUpdate(
+      { id },
+      { $set: updatePayload },
+      { new: true, runValidators: true }
+    );
 
     return NextResponse.json({
       success: true,
@@ -230,6 +449,20 @@ export async function PATCH(req: NextRequest) {
  */
 export async function DELETE(req: NextRequest) {
   try {
+    const admin = await getAuthenticatedAdmin(req);
+    if (!admin) {
+      return NextResponse.json(
+        { success: false, message: 'Unauthorized. Please sign in to the Admin Panel.' },
+        { status: 401 }
+      );
+    }
+    if (admin.role !== 'main_admin' && !admin.permissions.canDelete) {
+      return NextResponse.json(
+        { success: false, message: 'Forbidden. You do not have permission to delete bookings.' },
+        { status: 403 }
+      );
+    }
+
     await connectDB();
     const { searchParams } = new URL(req.url);
     const id = searchParams.get('id');

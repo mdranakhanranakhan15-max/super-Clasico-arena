@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect, useRef, useCallback } from 'react';
 import Link from 'next/link';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
@@ -20,6 +20,7 @@ import {
   LogOut,
   ShieldCheck,
   Flame,
+  Target,
   Zap,
   Waves,
   DollarSign,
@@ -27,32 +28,78 @@ import {
   Lock,
   ArrowLeft,
   X,
+  XCircle,
   Check,
   Sparkles,
   Layers,
   Receipt,
   ExternalLink,
+  Smartphone,
+  MessageCircle,
+  Volume2,
+  VolumeX,
+  Copy,
+  Star,
+  Users,
+  KeyRound,
+  Banknote,
+  Menu,
 } from 'lucide-react';
 import { useBookings } from '@/context/BookingContext';
-import { Booking, BookingStatus, PaymentMethod, PaymentStatus, SportType } from '@/lib/types';
-import { FACILITIES, TIME_SLOTS } from '@/lib/data';
+import {
+  AdminUserProfile,
+  Booking,
+  BookingStatus,
+  PaymentMethod,
+  PaymentStatus,
+  ReviewItem,
+  SportType,
+} from '@/lib/types';
+import {
+  FACILITIES,
+  getTimeSlotsForSport,
+  getSlotPrice,
+  formatPriceForSport,
+  getBangladeshTodayDateStr,
+  isSlotInPast,
+} from '@/lib/data';
+import ChangePasswordModal from '@/components/admin/ChangePasswordModal';
+import AdminUsersTab from '@/components/admin/AdminUsersTab';
 
 export default function AdminDashboardPage() {
   const {
     bookings,
     isLoading,
-    toggleBookingStatus,
     updateStatus,
     removeBooking,
     refreshBookings,
     addBooking,
+    getSlotLockInfo,
   } = useBookings();
 
-  // Auth Gate State
-  const [isAuthenticated, setIsAuthenticated] = useState<boolean>(true);
-  const [adminEmail, setAdminEmail] = useState<string>('admin@playgrid.com');
-  const [adminPassword, setAdminPassword] = useState<string>('arena2026');
+  // Real MongoDB Session Auth State
+  const [currentUser, setCurrentUser] = useState<AdminUserProfile | null>(null);
+  const [authChecked, setAuthChecked] = useState<boolean>(false);
+  const [loginUsername, setLoginUsername] = useState<string>('admin');
+  const [loginPassword, setLoginPassword] = useState<string>('');
+  const [isLoggingIn, setIsLoggingIn] = useState<boolean>(false);
   const [loginError, setLoginError] = useState<string | null>(null);
+  const [isChangePasswordOpen, setIsChangePasswordOpen] = useState<boolean>(false);
+
+  // Derived Role & Granular Permissions
+  const isMainAdmin = currentUser?.role === 'main_admin';
+  const canEdit = isMainAdmin || Boolean(currentUser?.permissions?.canEdit);
+  const canDelete = isMainAdmin || Boolean(currentUser?.permissions?.canDelete);
+  const canManualBook = isMainAdmin || Boolean(currentUser?.permissions?.canManualBook);
+
+  // Active Admin Tab ('bookings' | 'reviews' | 'users') & Mobile Drawer state
+  const [activeTab, setActiveTab] = useState<'bookings' | 'reviews' | 'users'>('bookings');
+  const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+
+  // Reviews Moderation State
+  const [reviews, setReviews] = useState<ReviewItem[]>([]);
+  const [isLoadingReviews, setIsLoadingReviews] = useState<boolean>(false);
+  const [deletingReviewId, setDeletingReviewId] = useState<string | null>(null);
 
   // Table Filters & Search
   const [searchQuery, setSearchQuery] = useState<string>('');
@@ -60,60 +107,352 @@ export default function AdminDashboardPage() {
   const [selectedStatusFilter, setSelectedStatusFilter] = useState<string>('ALL');
   const [selectedDateFilter, setSelectedDateFilter] = useState<string>('');
   const [isRefreshing, setIsRefreshing] = useState<boolean>(false);
+  const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  // Modal State for New Booking
+  // Modal State for Admin Manual Booking (Walk-in / Phone)
   const [isAddModalOpen, setIsAddModalOpen] = useState<boolean>(false);
   const [newCustomerName, setNewCustomerName] = useState<string>('');
   const [newCustomerPhone, setNewCustomerPhone] = useState<string>('');
   const [newCustomerEmail, setNewCustomerEmail] = useState<string>('');
   const [newSport, setNewSport] = useState<SportType>('Football Turf');
-  const [newDate, setNewDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [newDate, setNewDate] = useState<string>(() => getBangladeshTodayDateStr());
   const [newTimeSlot, setNewTimeSlot] = useState<string>('07:00 PM - 08:00 PM');
-  const [newPaymentStatus, setNewPaymentStatus] = useState<PaymentStatus>('Advance Paid (50%)');
-  const [newPaymentMethod, setNewPaymentMethod] = useState<PaymentMethod>('bKash');
+  const [newPaymentPercent, setNewPaymentPercent] = useState<'50' | '100'>('50');
+  const [newPaymentMethod, setNewPaymentMethod] = useState<PaymentMethod>('Cash');
+  const [newTransactionId, setNewTransactionId] = useState<string>('');
   const [newNotes, setNewNotes] = useState<string>('');
+  const [isSavingManual, setIsSavingManual] = useState<boolean>(false);
   const [addModalError, setAddModalError] = useState<string | null>(null);
 
-  // Toast feedback
-  const [toastMessage, setToastMessage] = useState<string | null>(null);
+  // Toast feedback & inline conflict alert
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
+  const [conflictAlert, setConflictAlert] = useState<string | null>(null);
 
-  const showToast = (msg: string) => {
-    setToastMessage(msg);
-    setTimeout(() => setToastMessage(null), 3000);
+  // Real-time New Booking Notification Sound state & refs
+  const [soundEnabled, setSoundEnabled] = useState<boolean>(true);
+  const soundEnabledRef = useRef<boolean>(true);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const knownBookingIdsRef = useRef<Set<string> | null>(null);
+  const knownBookingCountRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    soundEnabledRef.current = soundEnabled;
+  }, [soundEnabled]);
+
+  const showToast = useCallback((message: string, type: 'success' | 'error' = 'success') => {
+    setToast({ message, type });
+    setTimeout(() => setToast(null), 4000);
+  }, []);
+
+  // Build or resume Web Audio API AudioContext
+  const ensureAudioContext = useCallback((): AudioContext | null => {
+    if (typeof window === 'undefined') return null;
+    const AudioCtx =
+      window.AudioContext ||
+      (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
+    if (!AudioCtx) return null;
+
+    if (!audioCtxRef.current) {
+      audioCtxRef.current = new AudioCtx();
+    }
+    if (audioCtxRef.current.state === 'suspended') {
+      audioCtxRef.current.resume().catch(() => {});
+    }
+    return audioCtxRef.current;
+  }, []);
+
+  // Synthesize a clear 3-note ascending chime using the browser's built-in Web Audio API
+  const playNotificationChime = useCallback(() => {
+    try {
+      const ctx = ensureAudioContext();
+      if (!ctx) return;
+
+      const now = ctx.currentTime;
+      const notes = [
+        { freq: 587.33, start: 0, duration: 0.18 }, // D5
+        { freq: 783.99, start: 0.13, duration: 0.2 }, // G5
+        { freq: 1174.66, start: 0.26, duration: 0.35 }, // D6
+      ];
+
+      notes.forEach((note) => {
+        const osc = ctx.createOscillator();
+        const gain = ctx.createGain();
+
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(note.freq, now + note.start);
+
+        gain.gain.setValueAtTime(0.0001, now + note.start);
+        gain.gain.exponentialRampToValueAtTime(0.28, now + note.start + 0.02);
+        gain.gain.exponentialRampToValueAtTime(0.0001, now + note.start + note.duration);
+
+        osc.connect(gain);
+        gain.connect(ctx.destination);
+
+        osc.start(now + note.start);
+        osc.stop(now + note.start + note.duration + 0.02);
+      });
+    } catch (err) {
+      console.warn('Web Audio API chime skipped:', err);
+    }
+  }, [ensureAudioContext]);
+
+  const handleToggleSound = () => {
+    setSoundEnabled((prev) => {
+      const next = !prev;
+      soundEnabledRef.current = next;
+      if (next) {
+        // Unlock AudioContext on click gesture and play a quick confirmation chime
+        ensureAudioContext();
+        playNotificationChime();
+        showToast('Booking alert sound enabled');
+      } else {
+        showToast('Booking alert sound muted');
+      }
+      return next;
+    });
   };
 
-  const handleLogin = (e: React.FormEvent) => {
+  // Unlock AudioContext on the first user interaction on the admin page
+  useEffect(() => {
+    const unlock = () => {
+      if (soundEnabledRef.current) {
+        ensureAudioContext();
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { once: true });
+    window.addEventListener('keydown', unlock, { once: true });
+    return () => {
+      window.removeEventListener('pointerdown', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, [ensureAudioContext]);
+
+  // Automatic 10-second polling for new bookings (active regardless of login state while tab is open)
+  useEffect(() => {
+    let isMounted = true;
+
+    const pollBookings = async () => {
+      try {
+        const res = await fetch('/api/bookings', { cache: 'no-store' });
+        if (!res.ok) return;
+        const data = await res.json();
+        if (!isMounted || !data.success || !Array.isArray(data.bookings)) return;
+
+        const fetched: Booking[] = data.bookings;
+        const fetchedIds = new Set(fetched.map((b) => b.id));
+
+        if (knownBookingIdsRef.current === null) {
+          // Baseline snapshot on first load — do not chime
+          knownBookingIdsRef.current = fetchedIds;
+          knownBookingCountRef.current = fetched.length;
+          return;
+        }
+
+        const newlyArrived = fetched.filter((b) => !knownBookingIdsRef.current!.has(b.id));
+        const countIncreased =
+          knownBookingCountRef.current !== null && fetched.length > knownBookingCountRef.current;
+
+        knownBookingIdsRef.current = fetchedIds;
+        knownBookingCountRef.current = fetched.length;
+
+        if (newlyArrived.length > 0 || countIncreased) {
+          if (soundEnabledRef.current) {
+            playNotificationChime();
+          }
+          const latest = newlyArrived[0] || fetched[0];
+          if (latest) {
+            showToast(`New booking received from ${latest.name} (${latest.sport})!`);
+          }
+          await refreshBookings();
+        }
+      } catch (err) {
+        console.warn('Admin polling error:', err);
+      }
+    };
+
+    // Establish initial baseline right away, then poll every 10 seconds
+    pollBookings();
+    const intervalId = setInterval(pollBookings, 10000);
+
+    return () => {
+      isMounted = false;
+      clearInterval(intervalId);
+    };
+  }, [playNotificationChime, refreshBookings, showToast]);
+
+  // Build 1-Click WhatsApp confirmation URL (prepends 88 if Bangladeshi number starts with 01)
+  const buildWhatsAppUrl = (booking: Booking): string => {
+    let digits = (booking.phone || '').replace(/\D/g, '');
+    if (digits.startsWith('01')) {
+      digits = `88${digits}`;
+    }
+    const facilityName = booking.sport || 'Sports Arena';
+    const message = `Hello ${booking.name}, your booking for *${facilityName}* at Super Clasico Arena on ${booking.date} at ${booking.timeSlot} is CONFIRMED! Thank you for booking with us.`;
+    return `https://wa.me/${digits}?text=${encodeURIComponent(message)}`;
+  };
+
+  const handleCopyTrxId = async (trxId?: string) => {
+    if (!trxId) return;
+    try {
+      await navigator.clipboard.writeText(trxId);
+      showToast(`Copied TrxID: ${trxId}`);
+    } catch {
+      // ignore clipboard errors
+    }
+  };
+
+  // Check existing MongoDB-backed admin session cookie on mount
+  useEffect(() => {
+    let active = true;
+    async function checkSession() {
+      try {
+        const res = await fetch('/api/admin/auth', { cache: 'no-store' });
+        const data = await res.json().catch(() => ({}));
+        if (active && res.ok && data.authenticated && data.user) {
+          setCurrentUser(data.user);
+        } else if (active) {
+          setCurrentUser(null);
+        }
+      } catch {
+        if (active) setCurrentUser(null);
+      } finally {
+        if (active) setAuthChecked(true);
+      }
+    }
+    checkSession();
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (adminPassword === 'arena2026' || adminPassword === 'admin123' || adminPassword.length >= 4) {
-      setIsAuthenticated(true);
-      setLoginError(null);
-    } else {
-      setLoginError('Invalid credentials. You can use password: "arena2026" or "admin123"');
+    setLoginError(null);
+    setIsLoggingIn(true);
+
+    try {
+      const res = await fetch('/api/admin/auth', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          username: loginUsername.trim().toLowerCase(),
+          password: loginPassword,
+        }),
+      });
+      const data = await res.json().catch(() => ({}));
+
+      if (!res.ok || !data.success || !data.user) {
+        setLoginError(data.message || 'Invalid username or password.');
+        setIsLoggingIn(false);
+        return;
+      }
+
+      setCurrentUser(data.user);
+      setLoginPassword('');
+      setActiveTab('bookings');
+      setIsLoggingIn(false);
+      await Promise.all([refreshBookings(), fetchReviews()]);
+      showToast(`Signed in as @${data.user.username}`);
+    } catch (err: any) {
+      setLoginError(err?.message || 'Unable to sign in. Please try again.');
+      setIsLoggingIn(false);
+    }
+  };
+
+  const handleLogout = async () => {
+    try {
+      await fetch('/api/admin/auth', { method: 'DELETE' });
+    } catch {
+      // ignore
+    }
+    setCurrentUser(null);
+    setActiveTab('bookings');
+    showToast('Signed out');
+  };
+
+  const fetchReviews = useCallback(async () => {
+    try {
+      setIsLoadingReviews(true);
+      const res = await fetch('/api/reviews', { cache: 'no-store' });
+      if (res.ok) {
+        const data = await res.json();
+        if (data.success && Array.isArray(data.reviews)) {
+          setReviews(data.reviews);
+        }
+      }
+    } catch (err) {
+      console.warn('Error fetching reviews in admin:', err);
+    } finally {
+      setIsLoadingReviews(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    fetchReviews();
+  }, [fetchReviews]);
+
+  const handleDeleteReview = async (reviewId: string, reviewerName: string) => {
+    if (!confirm(`Delete review by ${reviewerName}?`)) return;
+    setDeletingReviewId(reviewId);
+    try {
+      const res = await fetch(`/api/reviews/${encodeURIComponent(reviewId)}`, {
+        method: 'DELETE',
+      });
+      const data = await res.json().catch(() => ({}));
+      if (res.ok && data.success) {
+        setReviews((prev) => prev.filter((r) => r.id !== reviewId));
+        showToast(`Review by ${reviewerName} deleted`);
+      } else {
+        showToast(data.message || 'Failed to delete review', 'error');
+      }
+    } catch (err: any) {
+      showToast(err?.message || 'Error deleting review', 'error');
+    } finally {
+      setDeletingReviewId(null);
     }
   };
 
   const handleManualRefresh = async () => {
     setIsRefreshing(true);
-    await refreshBookings();
+    await Promise.all([refreshBookings(), fetchReviews()]);
     setTimeout(() => {
       setIsRefreshing(false);
       showToast('Database synced in real time');
     }, 350);
   };
 
-  const handleToggleStatus = async (id: string, currentStatus: BookingStatus) => {
-    const success = await toggleBookingStatus(id);
-    if (success) {
-      const next = currentStatus === 'Approved' ? 'Pending' : 'Approved';
-      showToast(`Booking ${id} status set to ${next}`);
+  const handleSetStatus = async (id: string, nextStatus: BookingStatus) => {
+    setUpdatingId(id);
+    setConflictAlert(null);
+    const res = await updateStatus(id, nextStatus);
+    setUpdatingId(null);
+
+    if (res.success) {
+      if (nextStatus === 'approved') {
+        showToast(`Booking ${id} approved — slot is now marked as Booked!`);
+      } else if (nextStatus === 'rejected') {
+        showToast(`Booking ${id} rejected — slot remains available.`);
+      } else {
+        showToast(`Booking ${id} set to pending.`);
+      }
+    } else {
+      const errMsg = res.error || `Failed to update booking ${id}`;
+      setConflictAlert(errMsg);
+      showToast(errMsg, 'error');
     }
   };
 
   const handleDelete = async (id: string, name: string) => {
+    if (!canDelete) {
+      showToast('You do not have permission to delete bookings.', 'error');
+      return;
+    }
     if (confirm(`Are you sure you want to remove reservation for ${name} (${id})?`)) {
-      const success = await removeBooking(id);
-      if (success) {
+      const res = await removeBooking(id);
+      if (res.success) {
         showToast(`Booking ${id} removed`);
+      } else {
+        showToast(res.error || 'Failed to remove booking', 'error');
       }
     }
   };
@@ -122,6 +461,10 @@ export default function AdminDashboardPage() {
     e.preventDefault();
     setAddModalError(null);
 
+    if (!canManualBook) {
+      setAddModalError('You do not have permission to create manual bookings.');
+      return;
+    }
     if (!newCustomerName.trim()) {
       setAddModalError('Customer name is required');
       return;
@@ -131,10 +474,30 @@ export default function AdminDashboardPage() {
       return;
     }
 
-    const facility = FACILITIES.find((f) => f.name === newSport) || FACILITIES[0];
-    const total = facility.pricePerHour;
-    const advance = newPaymentStatus === 'Advance Paid (50%)' ? Math.round(total * 0.5) : total;
+    if (isSlotInPast(newDate, newTimeSlot)) {
+      setAddModalError('Cannot book a past date or a time slot that has already started.');
+      return;
+    }
 
+    const slotLock = getSlotLockInfo(newDate, newSport, newTimeSlot);
+    if (slotLock) {
+      setAddModalError(
+        'This time slot is already booked or pending approval on this pitch. Please choose another slot.'
+      );
+      return;
+    }
+
+    const total = getSlotPrice(newSport, newTimeSlot);
+    const paymentStatus: PaymentStatus =
+      newPaymentPercent === '100' ? 'Paid in Full (100%)' : 'Advance Paid (50%)';
+    const advance = newPaymentPercent === '100' ? total : Math.round(total * 0.5);
+    const trxId =
+      newTransactionId.trim() ||
+      (newPaymentMethod === 'Cash'
+        ? `CASH-${Math.floor(100000 + Math.random() * 900000)}`
+        : `${newPaymentMethod.toUpperCase()}-${Math.floor(100000 + Math.random() * 900000)}`);
+
+    setIsSavingManual(true);
     const res = await addBooking({
       name: newCustomerName,
       phone: newCustomerPhone,
@@ -144,19 +507,27 @@ export default function AdminDashboardPage() {
       timeSlot: newTimeSlot,
       totalPrice: total,
       advanceAmount: advance,
-      paymentStatus: newPaymentStatus,
+      paymentStatus,
       paymentMethod: newPaymentMethod,
-      transactionId: `ADM-TXN-${Math.floor(10000 + Math.random() * 90000)}`,
+      transactionId: trxId,
+      status: 'approved',
+      isManualBooking: true,
       notes: newNotes ? `[Admin Entry] ${newNotes}` : '[Admin Entry]',
     });
+    setIsSavingManual(false);
 
     if (res.success) {
+      if (res.booking?.id && knownBookingIdsRef.current) {
+        knownBookingIdsRef.current.add(res.booking.id);
+        knownBookingCountRef.current = (knownBookingCountRef.current ?? 0) + 1;
+      }
       setIsAddModalOpen(false);
       setNewCustomerName('');
       setNewCustomerPhone('');
       setNewCustomerEmail('');
+      setNewTransactionId('');
       setNewNotes('');
-      showToast('New slot reservation logged successfully');
+      showToast('Manual booking created & approved immediately!');
     } else {
       setAddModalError(res.error || 'Failed to save booking. Slot might be booked.');
     }
@@ -171,6 +542,8 @@ export default function AdminDashboardPage() {
         b.name.toLowerCase().includes(query) ||
         b.phone.toLowerCase().includes(query) ||
         b.id.toLowerCase().includes(query) ||
+        (b.transactionId && b.transactionId.toLowerCase().includes(query)) ||
+        (b.paymentMethod && b.paymentMethod.toLowerCase().includes(query)) ||
         (b.email && b.email.toLowerCase().includes(query)) ||
         b.sport.toLowerCase().includes(query);
 
@@ -184,10 +557,12 @@ export default function AdminDashboardPage() {
 
   // Analytics Metrics
   const totalCount = bookings.length;
-  const approvedCount = bookings.filter((b) => b.status === 'Approved').length;
-  const pendingCount = bookings.filter((b) => b.status === 'Pending').length;
-  const totalRevenue = bookings.reduce((sum, b) => sum + (b.totalPrice || 50), 0);
-  const totalAdvanceCollected = bookings.reduce((sum, b) => sum + (b.advanceAmount || 25), 0);
+  const approvedBookings = bookings.filter((b) => b.status === 'approved');
+  const approvedCount = approvedBookings.length;
+  const pendingCount = bookings.filter((b) => b.status === 'pending').length;
+  const rejectedCount = bookings.filter((b) => b.status === 'rejected').length;
+  const totalRevenue = approvedBookings.reduce((sum, b) => sum + (b.totalPrice || 50), 0);
+  const totalAdvanceCollected = approvedBookings.reduce((sum, b) => sum + (b.advanceAmount || 25), 0);
 
   const getSportBadge = (s: SportType) => {
     switch (s) {
@@ -195,14 +570,14 @@ export default function AdminDashboardPage() {
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20">
             <Flame className="w-3.5 h-3.5" />
-            <span>Football</span>
+            <span>Football Turf</span>
           </span>
         );
-      case 'Cricket Pitch':
+      case 'Long Pitch Cricket':
         return (
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-amber-500/10 text-amber-400 border border-amber-500/20">
             <Trophy className="w-3.5 h-3.5" />
-            <span>Cricket</span>
+            <span>Long Pitch Cricket</span>
           </span>
         );
       case 'Badminton Court':
@@ -210,6 +585,13 @@ export default function AdminDashboardPage() {
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-cyan-500/10 text-cyan-400 border border-cyan-500/20">
             <Zap className="w-3.5 h-3.5" />
             <span>Badminton</span>
+          </span>
+        );
+      case 'Short Pitch Cricket':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold bg-orange-500/10 text-orange-400 border border-orange-500/20">
+            <Target className="w-3.5 h-3.5" />
+            <span>Short Pitch Cricket</span>
           </span>
         );
       case 'Swimming Pool':
@@ -222,229 +604,676 @@ export default function AdminDashboardPage() {
     }
   };
 
-  const getPaymentStatusBadge = (status: PaymentStatus, advanceAmount: number, method?: PaymentMethod) => {
-    return (
-      <div className="space-y-0.5">
-        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
-          <CreditCard className="w-3 h-3 text-emerald-400" />
-          <span>${advanceAmount} ({status.includes('50%') ? '50% Adv' : 'Full'})</span>
-        </span>
-        {method && (
-          <span className="block text-[10px] text-slate-400">
-            via {method}
+  const getPaymentMethodBadge = (method?: PaymentMethod) => {
+    switch (method) {
+      case 'bKash':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-pink-500/15 text-pink-300 border border-pink-500/30">
+            <Smartphone className="w-3 h-3 text-pink-400" />
+            <span>bKash</span>
           </span>
-        )}
-      </div>
+        );
+      case 'Nagad':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-orange-500/15 text-orange-300 border border-orange-500/30">
+            <Smartphone className="w-3 h-3 text-orange-400" />
+            <span>Nagad</span>
+          </span>
+        );
+      case 'Rocket':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-purple-500/15 text-purple-300 border border-purple-500/30">
+            <Smartphone className="w-3 h-3 text-purple-400" />
+            <span>Rocket</span>
+          </span>
+        );
+      case 'Cash':
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">
+            <Banknote className="w-3 h-3 text-emerald-400" />
+            <span>Cash</span>
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[11px] font-bold bg-slate-700/60 text-slate-300 border border-white/10">
+            <CreditCard className="w-3 h-3 text-slate-400" />
+            <span>{method || 'N/A'}</span>
+          </span>
+        );
+    }
+  };
+
+  const getPaymentBreakdown = (b: Booking) => {
+    const total = b.totalPrice || getSlotPrice(b.sport, b.timeSlot);
+    const paid =
+      b.advanceAmount !== undefined
+        ? b.advanceAmount
+        : b.paymentStatus === 'Paid in Full (100%)'
+        ? total
+        : Math.round(total * 0.5);
+    const due = Math.max(0, total - paid);
+    const isFullPaid =
+      b.paymentStatus === 'Paid in Full (100%)' || (total > 0 && paid >= total);
+    const pct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 50;
+    return { total, paid, due, isFullPaid, pct };
+  };
+
+  const getPaymentPercentBadge = (b: Booking) => {
+    const { isFullPaid, pct } = getPaymentBreakdown(b);
+    if (isFullPaid) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 whitespace-nowrap">
+          100% Full Paid
+        </span>
+      );
+    }
+    return (
+      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 border border-amber-500/40 text-amber-300 whitespace-nowrap">
+        {pct === 50 ? '50% Advance' : `${pct}% Advance`}
+      </span>
     );
   };
 
-  if (!isAuthenticated) {
+  const getStatusBadge = (status: BookingStatus) => {
+    switch (status) {
+      case 'approved':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border bg-emerald-500/10 border-emerald-500/30 text-emerald-400">
+            <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
+            <span>Approved</span>
+          </span>
+        );
+      case 'rejected':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border bg-rose-500/10 border-rose-500/30 text-rose-400">
+            <XCircle className="w-3.5 h-3.5 text-rose-400" />
+            <span>Rejected</span>
+          </span>
+        );
+      default:
+        return (
+          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold border bg-amber-500/10 border-amber-500/30 text-amber-400">
+            <Clock3 className="w-3.5 h-3.5 text-amber-400" />
+            <span>Pending</span>
+          </span>
+        );
+    }
+  };
+
+  if (!authChecked) {
     return (
-      <div className="min-h-screen flex items-center justify-center p-4 bg-arena-dark relative overflow-hidden">
-        <div className="absolute w-[500px] h-[500px] bg-emerald-600/15 rounded-full blur-[140px] pointer-events-none" />
+      <div className="min-h-screen w-full overflow-x-hidden flex items-center justify-center p-4 bg-arena-dark">
+        <div className="flex flex-col items-center gap-3 text-slate-400">
+          <div className="w-8 h-8 border-2 border-emerald-400 border-t-transparent rounded-full animate-spin" />
+          <span className="text-xs font-semibold">Checking admin session...</span>
+        </div>
+      </div>
+    );
+  }
+
+  if (!currentUser) {
+    return (
+      <div className="min-h-screen w-full overflow-hidden flex items-center justify-center p-4 bg-[#070d14] relative">
+        {/* Full-screen Night-Floodlit Stadium Background Image */}
+        <div className="absolute inset-0 z-0 pointer-events-none">
+          <img
+            src="https://images.unsplash.com/photo-1508098682722-e99c43a406b2?auto=format&fit=crop&w=2400&q=85"
+            alt=""
+            aria-hidden="true"
+            className="w-full h-full object-cover object-center scale-105 brightness-50 contrast-125"
+          />
+          <div className="absolute inset-0 bg-gradient-to-br from-[#070d14]/90 via-[#0a1918]/85 to-[#070d14]/95" />
+          {/* Subtle Pitch Grid Pattern matching HeroSection */}
+          <div className="absolute inset-0 bg-[linear-gradient(to_right,#ffffff08_1px,transparent_1px),linear-gradient(to_bottom,#ffffff08_1px,transparent_1px)] bg-[size:4rem_4rem] [mask-image:radial-gradient(ellipse_75%_65%_at_50%_45%,#000_65%,transparent_100%)]" />
+          {/* Ambient Stadium Glows */}
+          <div className="absolute top-1/4 left-1/2 -translate-x-1/2 w-[540px] h-[420px] bg-emerald-500/15 rounded-full blur-[150px]" />
+          <div className="absolute bottom-1/4 right-1/4 w-[360px] h-[360px] bg-amber-500/10 rounded-full blur-[140px]" />
+        </div>
+
+        {/* Sound Alert Toggle (works even while logged out on /admin) */}
+        <button
+          type="button"
+          onClick={handleToggleSound}
+          className={`fixed top-4 right-4 z-20 px-3.5 py-2 rounded-xl border text-xs font-bold flex items-center gap-1.5 backdrop-blur-md transition-all cursor-pointer ${
+            soundEnabled
+              ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+              : 'bg-slate-900/80 border-slate-700 text-slate-400 hover:text-white'
+          }`}
+          title="Toggle new booking notification chime"
+        >
+          {soundEnabled ? (
+            <Volume2 className="w-4 h-4 text-emerald-400" />
+          ) : (
+            <VolumeX className="w-4 h-4 text-slate-400" />
+          )}
+          <span>Sound: {soundEnabled ? 'ON' : 'OFF'}</span>
+        </button>
+
+        {/* Toast Alert while on Login Gate */}
+        <AnimatePresence>
+          {toast && (
+            <motion.div
+              initial={{ opacity: 0, y: -20 }}
+              animate={{ opacity: 1, y: 0 }}
+              exit={{ opacity: 0, y: -20 }}
+              className={`fixed top-16 left-4 right-4 sm:left-auto sm:right-5 z-50 px-4 py-3 rounded-xl border text-xs sm:text-sm font-semibold shadow-2xl flex items-center gap-2 ${
+                toast.type === 'error'
+                  ? 'bg-rose-950 border-rose-400 text-rose-200'
+                  : 'bg-emerald-950 border-emerald-400 text-emerald-200'
+              }`}
+            >
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              <span className="truncate">{toast.message}</span>
+            </motion.div>
+          )}
+        </AnimatePresence>
 
         <motion.div
           initial={{ opacity: 0, y: 20 }}
           animate={{ opacity: 1, y: 0 }}
-          className="w-full max-w-md p-8 rounded-3xl glass-panel border border-white/10 shadow-2xl relative z-10"
+          className="w-full max-w-md mx-4 p-6 sm:p-8 rounded-3xl bg-[#0d1520]/80 backdrop-blur-xl border border-white/10 shadow-2xl relative z-10"
         >
           <div className="text-center mb-8">
-            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-emerald-500 to-amber-400 p-0.5 mx-auto mb-4 shadow-lg shadow-emerald-500/20">
-              <div className="w-full h-full bg-arena-dark rounded-[14px] flex items-center justify-center">
-                <Lock className="w-7 h-7 text-emerald-400" />
-              </div>
-            </div>
-            <h1 className="text-2xl font-black text-white">PlayGrid Manager Portal</h1>
-            <p className="text-xs text-slate-400 mt-1">PlayGrid Management System</p>
+            <img
+              src="/logo.png"
+              alt="Super Clasico Arena"
+              className="mx-auto h-20 sm:h-24 w-auto object-contain mb-3 drop-shadow-xl"
+            />
+            <h1 className="text-2xl font-black text-white">Arena Manager Portal</h1>
+            <p className="text-xs text-slate-400 mt-1">Super Clasico Arena Management System</p>
           </div>
 
           <form onSubmit={handleLogin} className="space-y-5">
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Manager Email
+                Username
               </label>
               <input
-                type="email"
-                value={adminEmail}
-                onChange={(e) => setAdminEmail(e.target.value)}
+                type="text"
+                value={loginUsername}
+                onChange={(e) => setLoginUsername(e.target.value)}
+                placeholder="admin"
                 required
+                autoComplete="username"
                 className="w-full px-4 py-3 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             <div>
               <label className="block text-xs font-semibold text-slate-300 mb-1.5">
-                Admin Password
+                Password
               </label>
               <input
                 type="password"
-                value={adminPassword}
-                onChange={(e) => setAdminPassword(e.target.value)}
+                value={loginPassword}
+                onChange={(e) => setLoginPassword(e.target.value)}
+                placeholder="Enter password"
                 required
+                autoComplete="current-password"
                 className="w-full px-4 py-3 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500"
               />
             </div>
 
             {loginError && (
-              <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/30 text-rose-300 text-xs">
-                {loginError}
+              <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+                <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                <span>{loginError}</span>
               </div>
             )}
 
             <button
               type="submit"
-              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm shadow-lg shadow-emerald-500/25 transition-all cursor-pointer"
+              disabled={isLoggingIn}
+              className="w-full py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm shadow-lg shadow-emerald-500/25 transition-all cursor-pointer disabled:opacity-50"
             >
-              Sign In to Dashboard
+              {isLoggingIn ? 'Signing In...' : 'Sign In to Dashboard'}
             </button>
           </form>
 
           <div className="mt-6 pt-6 border-t border-white/10 text-center">
-            <Link
-              href="/"
-              className="text-xs text-slate-400 hover:text-emerald-400 inline-flex items-center gap-1.5 transition-colors"
-            >
-              <ArrowLeft className="w-3.5 h-3.5" />
-              <span>Back to PlayGrid Home</span>
-            </Link>
+            <p className="text-xs text-slate-400 tracking-wide">
+              Developed By{' '}
+              <span className="text-emerald-400 font-semibold">CongoLine Solution</span>
+            </p>
           </div>
         </motion.div>
       </div>
     );
   }
 
+  const renderSidebarNavItems = (onItemClick?: () => void) => (
+    <nav className="flex flex-col gap-1.5">
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('bookings');
+          setSelectedSportFilter('ALL');
+          setSelectedStatusFilter('ALL');
+          setSelectedDateFilter('');
+          onItemClick?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          activeTab === 'bookings' &&
+          selectedSportFilter === 'ALL' &&
+          selectedStatusFilter === 'ALL' &&
+          !selectedDateFilter
+            ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <Layers className="w-4 h-4 shrink-0" />
+          <span>All Reservations</span>
+        </div>
+        <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-white">
+          {bookings.length}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('bookings');
+          setSelectedSportFilter('Football Turf');
+          onItemClick?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          activeTab === 'bookings' && selectedSportFilter === 'Football Turf'
+            ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <Flame className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>Football Turf</span>
+        </div>
+        <span className="text-[10px] text-slate-400 font-semibold">
+          {bookings.filter((b) => b.sport === 'Football Turf').length}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('bookings');
+          setSelectedSportFilter('Long Pitch Cricket');
+          onItemClick?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          activeTab === 'bookings' && selectedSportFilter === 'Long Pitch Cricket'
+            ? 'bg-amber-600/20 text-amber-300 border border-amber-500/30'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>Long Pitch Cricket</span>
+        </div>
+        <span className="text-[10px] text-slate-400 font-semibold">
+          {bookings.filter((b) => b.sport === 'Long Pitch Cricket').length}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('bookings');
+          setSelectedSportFilter('Short Pitch Cricket');
+          onItemClick?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          activeTab === 'bookings' && selectedSportFilter === 'Short Pitch Cricket'
+            ? 'bg-orange-600/20 text-orange-300 border border-orange-500/30'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <Target className="w-4 h-4 text-orange-400 shrink-0" />
+          <span>Short Pitch Cricket</span>
+        </div>
+        <span className="text-[10px] text-slate-400 font-semibold">
+          {bookings.filter((b) => b.sport === 'Short Pitch Cricket').length}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('bookings');
+          setSelectedSportFilter('Badminton Court');
+          onItemClick?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          activeTab === 'bookings' && selectedSportFilter === 'Badminton Court'
+            ? 'bg-cyan-600/20 text-cyan-300 border border-cyan-500/30'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <Zap className="w-4 h-4 text-cyan-400 shrink-0" />
+          <span>Badminton Court</span>
+        </div>
+        <span className="text-[10px] text-slate-400 font-semibold">
+          {bookings.filter((b) => b.sport === 'Badminton Court').length}
+        </span>
+      </button>
+
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('bookings');
+          setSelectedSportFilter('Swimming Pool');
+          onItemClick?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          activeTab === 'bookings' && selectedSportFilter === 'Swimming Pool'
+            ? 'bg-sky-600/20 text-sky-300 border border-sky-500/30'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <Waves className="w-4 h-4 text-sky-400 shrink-0" />
+          <span>Swimming Pool</span>
+        </div>
+        <span className="text-[10px] text-slate-400 font-semibold">
+          {bookings.filter((b) => b.sport === 'Swimming Pool').length}
+        </span>
+      </button>
+
+      <div className="pt-2 mt-2 border-t border-white/10" />
+
+      {/* Reviews Moderation Tab */}
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('reviews');
+          onItemClick?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          activeTab === 'reviews'
+            ? 'bg-amber-500/20 text-amber-300 border border-amber-400/40'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <Star className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>Reviews</span>
+        </div>
+        <span className="px-2 py-0.5 rounded-full bg-amber-500/20 text-[10px] font-bold text-amber-300">
+          {reviews.length}
+        </span>
+      </button>
+
+      {/* Users & Permissions Tab (Main Admin ONLY) */}
+      {isMainAdmin && (
+        <button
+          type="button"
+          onClick={() => {
+            setActiveTab('users');
+            onItemClick?.();
+          }}
+          className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+            activeTab === 'users'
+              ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+              : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+          }`}
+        >
+          <div className="flex items-center gap-2.5">
+            <Users className="w-4 h-4 text-emerald-400 shrink-0" />
+            <span>Users &amp; Permissions</span>
+          </div>
+        </button>
+      )}
+    </nav>
+  );
+
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-[#080c14]">
+    <div className="min-h-screen w-full overflow-x-hidden flex flex-col lg:flex-row bg-[#080c14]">
       {/* Toast Alert */}
       <AnimatePresence>
-        {toastMessage && (
+        {toast && (
           <motion.div
             initial={{ opacity: 0, y: -20 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: -20 }}
-            className="fixed top-6 right-6 z-50 px-4 py-3 rounded-xl bg-emerald-950 border border-emerald-400 text-emerald-200 text-sm font-semibold shadow-2xl flex items-center gap-2"
+            className={`fixed top-4 left-4 right-4 sm:top-6 sm:left-auto sm:right-6 z-50 px-4 py-3 rounded-xl border text-xs sm:text-sm font-semibold shadow-2xl flex items-center gap-2 max-w-full sm:max-w-md ${
+              toast.type === 'error'
+                ? 'bg-rose-950 border-rose-400 text-rose-200'
+                : 'bg-emerald-950 border-emerald-400 text-emerald-200'
+            }`}
           >
-            <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-            <span>{toastMessage}</span>
+            {toast.type === 'error' ? (
+              <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+            ) : (
+              <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
+            )}
+            <span className="break-words">{toast.message}</span>
           </motion.div>
         )}
       </AnimatePresence>
 
-      {/* Sidebar */}
-      <aside className="w-full lg:w-64 bg-arena-surface/90 border-b lg:border-b-0 lg:border-r border-white/10 p-5 flex flex-col justify-between shrink-0">
+      {/* Mobile Top Bar (< lg) with Hamburger Button */}
+      <header className="flex lg:hidden items-center justify-between gap-3 px-4 py-3 bg-arena-surface/95 border-b border-white/10 backdrop-blur-md sticky top-0 z-30 w-full">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <button
+            type="button"
+            onClick={() => setIsMobileSidebarOpen(true)}
+            className="p-2 rounded-xl bg-white/5 hover:bg-white/10 border border-white/10 text-slate-200 hover:text-white transition-all cursor-pointer shrink-0"
+            aria-label="Open admin menu"
+          >
+            <Menu className="w-5 h-5" />
+          </button>
+
+          <img
+            src="/logo.png"
+            alt="Super Clasico Arena"
+            className="h-9 w-auto object-contain shrink-0"
+          />
+          <div className="min-w-0">
+            <span className="block text-xs sm:text-sm font-black text-white uppercase tracking-wider truncate">
+              Super Clasico Arena
+            </span>
+            <span className="block text-[10px] text-amber-400 uppercase font-bold tracking-widest">
+              Manager Dashboard
+            </span>
+          </div>
+        </div>
+
+        {/* Mobile Quick Action Icons (Change Password & Logout) */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => setIsChangePasswordOpen(true)}
+            className="p-2 rounded-xl bg-amber-500/10 hover:bg-amber-500/20 border border-amber-500/25 text-amber-400 transition-all cursor-pointer"
+            title="Change Password"
+            aria-label="Change Password"
+          >
+            <KeyRound className="w-4 h-4" />
+          </button>
+          <button
+            type="button"
+            onClick={handleLogout}
+            className="p-2 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 border border-rose-500/20 text-rose-400 transition-all cursor-pointer"
+            title="Sign Out"
+            aria-label="Sign Out"
+          >
+            <LogOut className="w-4 h-4" />
+          </button>
+        </div>
+      </header>
+
+      {/* Slide-Out Mobile Sidebar Drawer (< lg) */}
+      <AnimatePresence>
+        {isMobileSidebarOpen && (
+          <div className="lg:hidden fixed inset-0 z-50">
+            {/* Dark Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.2 }}
+              onClick={() => setIsMobileSidebarOpen(false)}
+              className="fixed inset-0 bg-black/60 backdrop-blur-sm"
+            />
+
+            {/* Slide-Out Panel */}
+            <motion.aside
+              initial={{ x: '-100%' }}
+              animate={{ x: 0 }}
+              exit={{ x: '-100%' }}
+              transition={{ type: 'spring', stiffness: 360, damping: 36 }}
+              className="fixed inset-y-0 left-0 z-50 w-72 max-w-[85vw] bg-[#0b121c] border-r border-white/10 shadow-2xl p-5 flex flex-col justify-between overflow-y-auto"
+            >
+              <div>
+                {/* Drawer Header with Logo + Close (X) */}
+                <div className="flex items-center justify-between gap-2 pb-4 border-b border-white/10 mb-4">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <img
+                      src="/logo.png"
+                      alt="Super Clasico Arena"
+                      className="h-9 w-auto object-contain shrink-0"
+                    />
+                    <div className="min-w-0">
+                      <span className="block text-xs font-black text-white uppercase tracking-wider truncate">
+                        Super Clasico Arena
+                      </span>
+                      <span className="block text-[9px] text-amber-400 uppercase font-bold tracking-widest">
+                        Manager Panel
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setIsMobileSidebarOpen(false)}
+                    className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 transition-colors cursor-pointer shrink-0"
+                    aria-label="Close admin menu"
+                  >
+                    <X className="w-5 h-5" />
+                  </button>
+                </div>
+
+                {/* Logged-in User Badge */}
+                <div className="mb-4 px-3 py-2.5 rounded-xl bg-white/[0.04] border border-white/10 flex items-center justify-between gap-2 text-xs">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    <ShieldCheck
+                      className={`w-3.5 h-3.5 shrink-0 ${
+                        isMainAdmin ? 'text-emerald-400' : 'text-sky-400'
+                      }`}
+                    />
+                    <span className="font-bold text-white truncate">@{currentUser.username}</span>
+                  </div>
+                  <span
+                    className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                      isMainAdmin
+                        ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                        : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
+                    }`}
+                  >
+                    {isMainAdmin ? 'Main Admin' : 'Staff'}
+                  </span>
+                </div>
+
+                {/* Vertical Navigation Items */}
+                {renderSidebarNavItems(() => setIsMobileSidebarOpen(false))}
+              </div>
+
+              {/* Drawer Footer Actions */}
+              <div className="pt-5 border-t border-white/10 space-y-2 mt-6">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileSidebarOpen(false);
+                    setIsChangePasswordOpen(true);
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2.5 text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-amber-500/10 rounded-xl transition-all cursor-pointer"
+                >
+                  <KeyRound className="w-4 h-4 text-amber-400" />
+                  <span>Change Password</span>
+                </button>
+
+                <Link
+                  href="/"
+                  onClick={() => setIsMobileSidebarOpen(false)}
+                  className="w-full flex items-center gap-2 px-3 py-2.5 text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 rounded-xl transition-all"
+                >
+                  <ExternalLink className="w-4 h-4 text-emerald-400" />
+                  <span>Visit Customer Arena</span>
+                </Link>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setIsMobileSidebarOpen(false);
+                    handleLogout();
+                  }}
+                  className="w-full flex items-center gap-2 px-3 py-2.5 text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-xl transition-all cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  <span>Sign Out</span>
+                </button>
+              </div>
+            </motion.aside>
+          </div>
+        )}
+      </AnimatePresence>
+
+      {/* Desktop Left Sidebar (>= lg) */}
+      <aside className="hidden lg:flex lg:w-64 bg-arena-surface/90 border-r border-white/10 p-5 flex-col justify-between shrink-0">
         <div>
           {/* Logo */}
-          <div className="flex items-center gap-3 pb-6 border-b border-white/10 mb-6">
-            <div className="w-9 h-9 rounded-xl bg-gradient-to-tr from-emerald-500 to-amber-400 p-0.5 shadow-md">
-              <div className="w-full h-full bg-arena-dark rounded-[10px] flex items-center justify-center">
-                <Trophy className="w-4 h-4 text-emerald-400" />
-              </div>
-            </div>
-            <div>
-              <span className="block text-sm font-black text-white uppercase tracking-wider">
-                PlayGrid
+          <div className="flex items-center gap-3 pb-6 border-b border-white/10 mb-5">
+            <img
+              src="/logo.png"
+              alt="Super Clasico Arena"
+              className="h-10 w-auto object-contain shrink-0"
+            />
+            <div className="min-w-0">
+              <span className="block text-sm font-black text-white uppercase tracking-wider truncate">
+                Super Clasico Arena
               </span>
-              <span className="text-[10px] text-amber-400 uppercase font-bold tracking-widest">
+              <span className="block text-[10px] text-amber-400 uppercase font-bold tracking-widest">
                 Manager Dashboard
               </span>
             </div>
           </div>
 
-          {/* Navigation Items */}
-          <nav className="space-y-1.5">
-            <button
-              onClick={() => {
-                setSelectedSportFilter('ALL');
-                setSelectedStatusFilter('ALL');
-                setSelectedDateFilter('');
-              }}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                selectedSportFilter === 'ALL' && selectedStatusFilter === 'ALL' && !selectedDateFilter
-                  ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
+          {/* Logged-in Role Badge */}
+          <div className="mb-4 px-3 py-2 rounded-xl bg-white/[0.03] border border-white/10 flex items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <ShieldCheck
+                className={`w-3.5 h-3.5 shrink-0 ${
+                  isMainAdmin ? 'text-emerald-400' : 'text-sky-400'
+                }`}
+              />
+              <span className="font-bold text-white truncate">@{currentUser.username}</span>
+            </div>
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
+                isMainAdmin
+                  ? 'bg-emerald-500/15 text-emerald-300 border border-emerald-500/30'
+                  : 'bg-sky-500/15 text-sky-300 border border-sky-500/30'
               }`}
             >
-              <div className="flex items-center gap-2.5">
-                <Layers className="w-4 h-4" />
-                <span>All Reservations</span>
-              </div>
-              <span className="px-2 py-0.5 rounded-full bg-white/10 text-[10px] font-bold text-white">
-                {bookings.length}
-              </span>
-            </button>
+              {isMainAdmin ? 'Main Admin' : 'Staff'}
+            </span>
+          </div>
 
-            <button
-              onClick={() => setSelectedSportFilter('Football Turf')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                selectedSportFilter === 'Football Turf'
-                  ? 'bg-emerald-600/20 text-emerald-300 border border-emerald-500/30'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Flame className="w-4 h-4 text-emerald-400" />
-                <span>Football Turf</span>
-              </div>
-              <span className="text-[10px] text-slate-500">
-                {bookings.filter((b) => b.sport === 'Football Turf').length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setSelectedSportFilter('Cricket Pitch')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                selectedSportFilter === 'Cricket Pitch'
-                  ? 'bg-amber-600/20 text-amber-300 border border-amber-500/30'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Trophy className="w-4 h-4 text-amber-400" />
-                <span>Cricket Pitch</span>
-              </div>
-              <span className="text-[10px] text-slate-500">
-                {bookings.filter((b) => b.sport === 'Cricket Pitch').length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setSelectedSportFilter('Badminton Court')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                selectedSportFilter === 'Badminton Court'
-                  ? 'bg-cyan-600/20 text-cyan-300 border border-cyan-500/30'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Zap className="w-4 h-4 text-cyan-400" />
-                <span>Badminton Court</span>
-              </div>
-              <span className="text-[10px] text-slate-500">
-                {bookings.filter((b) => b.sport === 'Badminton Court').length}
-              </span>
-            </button>
-
-            <button
-              onClick={() => setSelectedSportFilter('Swimming Pool')}
-              className={`w-full flex items-center justify-between px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all ${
-                selectedSportFilter === 'Swimming Pool'
-                  ? 'bg-sky-600/20 text-sky-300 border border-sky-500/30'
-                  : 'text-slate-400 hover:text-slate-200 hover:bg-white/5'
-              }`}
-            >
-              <div className="flex items-center gap-2.5">
-                <Waves className="w-4 h-4 text-sky-400" />
-                <span>Swimming Pool</span>
-              </div>
-              <span className="text-[10px] text-slate-500">
-                {bookings.filter((b) => b.sport === 'Swimming Pool').length}
-              </span>
-            </button>
-          </nav>
+          {/* Vertical Navigation Items */}
+          {renderSidebarNavItems()}
         </div>
 
-        {/* Sidebar Footer */}
-        <div className="pt-6 border-t border-white/10 space-y-3 mt-6">
+        {/* Desktop Sidebar Footer */}
+        <div className="pt-5 border-t border-white/10 space-y-2 mt-6">
+          <button
+            type="button"
+            onClick={() => setIsChangePasswordOpen(true)}
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-amber-300 hover:text-amber-200 hover:bg-amber-500/10 rounded-xl transition-all cursor-pointer"
+          >
+            <KeyRound className="w-3.5 h-3.5 text-amber-400" />
+            <span>Change Password</span>
+          </button>
+
           <Link
             href="/"
             className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-slate-300 hover:text-white hover:bg-white/5 rounded-xl transition-all"
@@ -454,8 +1283,8 @@ export default function AdminDashboardPage() {
           </Link>
 
           <button
-            onClick={() => setIsAuthenticated(false)}
-            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-xl transition-all"
+            onClick={handleLogout}
+            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-400 hover:text-rose-300 hover:bg-rose-500/10 rounded-xl transition-all cursor-pointer"
           >
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
@@ -464,41 +1293,168 @@ export default function AdminDashboardPage() {
       </aside>
 
       {/* Main Admin Content */}
-      <main className="flex-1 p-4 sm:p-6 lg:p-8 overflow-x-hidden">
+      <main className="flex-1 w-full min-w-0 p-4 sm:p-6 lg:p-8 overflow-x-hidden">
         {/* Top Header */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 mb-8">
-          <div>
-            <h1 className="text-2xl sm:text-3xl font-black text-white tracking-tight">
-              PlayGrid Bookings & Revenue
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 sm:gap-4 mb-6 sm:mb-8">
+          <div className="min-w-0">
+            <h1 className="text-xl sm:text-2xl lg:text-3xl font-black text-white tracking-tight leading-tight">
+              Super Clasico Arena Bookings &amp; Revenue
             </h1>
-            <p className="text-xs sm:text-sm text-slate-400">
+            <p className="text-xs sm:text-sm text-slate-400 mt-0.5">
               Live multi-sport calendar reservations and advance payment receipts.
             </p>
           </div>
 
-          <div className="flex items-center gap-3">
+          <div className="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2.5 sm:gap-3 w-full sm:w-auto shrink-0">
+            <button
+              type="button"
+              onClick={handleToggleSound}
+              className={`px-3.5 py-2.5 rounded-xl border text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer whitespace-nowrap ${
+                soundEnabled
+                  ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300 hover:bg-emerald-500/25'
+                  : 'bg-slate-800 border-slate-700 text-slate-400 hover:text-white'
+              }`}
+              title="Toggle real-time new booking notification sound"
+            >
+              {soundEnabled ? (
+                <Volume2 className="w-4 h-4 text-emerald-400 shrink-0" />
+              ) : (
+                <VolumeX className="w-4 h-4 text-slate-400 shrink-0" />
+              )}
+              <span>Sound: {soundEnabled ? 'ON' : 'OFF'}</span>
+            </button>
+
             <button
               onClick={handleManualRefresh}
               disabled={isRefreshing}
-              className="p-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white transition-all text-xs font-semibold flex items-center gap-1.5"
+              className="px-3.5 py-2.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-300 hover:text-white transition-all text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer whitespace-nowrap"
               title="Refresh database"
             >
-              <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
-              <span className="hidden sm:inline">Sync Data</span>
+              <RefreshCw className={`w-4 h-4 shrink-0 ${isRefreshing ? 'animate-spin text-emerald-400' : ''}`} />
+              <span>Sync Data</span>
             </button>
 
-            <button
-              onClick={() => setIsAddModalOpen(true)}
-              className="px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-emerald-500/20 flex items-center gap-2 transition-all cursor-pointer"
-            >
-              <Plus className="w-4 h-4" />
-              <span>Add Manual Booking</span>
-            </button>
+            {canManualBook && (
+              <button
+                onClick={() => {
+                  setAddModalError(null);
+                  setIsAddModalOpen(true);
+                }}
+                className="col-span-2 sm:col-span-1 px-4 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs sm:text-sm shadow-lg shadow-emerald-500/20 flex items-center justify-center gap-2 transition-all cursor-pointer whitespace-nowrap"
+              >
+                <Plus className="w-4 h-4 shrink-0" />
+                <span>+ Manual Booking</span>
+              </button>
+            )}
           </div>
         </div>
 
+        {activeTab === 'users' && isMainAdmin ? (
+          <AdminUsersTab onToast={showToast} />
+        ) : activeTab === 'reviews' ? (
+          /* Reviews Moderation Section */
+          <div className="space-y-4">
+            <div className="p-4 sm:p-5 rounded-2xl glass-panel border border-white/10 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div>
+                <h2 className="text-lg sm:text-xl font-black text-white flex items-center gap-2">
+                  <Star className="w-5 h-5 text-amber-400 fill-amber-400" />
+                  <span>Player Reviews Moderation</span>
+                </h2>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Review live player feedback submitted on the main website and remove spam or fake entries.
+                </p>
+              </div>
+              <span className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold w-fit">
+                {reviews.length} {reviews.length === 1 ? 'Review' : 'Reviews'} Published
+              </span>
+            </div>
+
+            {isLoadingReviews ? (
+              <div className="p-10 rounded-2xl glass-panel border border-white/10 text-center text-slate-400 text-sm">
+                Loading submitted reviews...
+              </div>
+            ) : reviews.length === 0 ? (
+              <div className="p-10 rounded-2xl glass-panel border border-white/10 text-center space-y-2">
+                <Star className="w-8 h-8 text-slate-600 mx-auto" />
+                <p className="text-sm font-semibold text-slate-300">No player reviews yet</p>
+                <p className="text-xs text-slate-500">
+                  Reviews submitted by players on the main site will appear here for moderation.
+                </p>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                {reviews.map((review) => {
+                  const isDeleting = deletingReviewId === review.id;
+                  return (
+                    <div
+                      key={review.id}
+                      className="p-5 rounded-2xl glass-panel border border-white/10 shadow-xl flex flex-col justify-between gap-4"
+                    >
+                      <div className="space-y-3">
+                        <div className="flex items-start justify-between gap-3">
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            <div className="w-9 h-9 rounded-full bg-gradient-to-tr from-emerald-500 to-amber-400 text-white font-bold text-xs flex items-center justify-center uppercase shrink-0">
+                              {review.name.trim()[0] || 'P'}
+                            </div>
+                            <div className="min-w-0">
+                              <span className="block font-bold text-white text-sm truncate">
+                                {review.name}
+                              </span>
+                              <span className="block text-[11px] text-slate-400">
+                                {new Date(review.createdAt).toLocaleString()}
+                              </span>
+                            </div>
+                          </div>
+
+                          <span className="px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-300 text-[11px] font-semibold shrink-0">
+                            {review.facility}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center gap-1">
+                          {[1, 2, 3, 4, 5].map((star) => (
+                            <Star
+                              key={star}
+                              className={`w-4 h-4 ${
+                                star <= review.rating
+                                  ? 'fill-amber-400 text-amber-400'
+                                  : 'text-slate-600'
+                              }`}
+                            />
+                          ))}
+                          <span className="text-xs font-bold text-amber-400 ml-1">
+                            {review.rating}/5
+                          </span>
+                        </div>
+
+                        <p className="text-xs sm:text-sm text-slate-300 leading-relaxed break-words">
+                          &ldquo;{review.comment}&rdquo;
+                        </p>
+                      </div>
+
+                      {canDelete && (
+                        <div className="pt-3 border-t border-white/10 flex items-center justify-end">
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteReview(review.id, review.name)}
+                            disabled={isDeleting}
+                            className="px-3.5 py-2 rounded-xl text-xs font-bold bg-rose-600/15 hover:bg-rose-600/30 text-rose-300 border border-rose-500/40 flex items-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span>{isDeleting ? 'Deleting...' : 'Delete Review'}</span>
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        ) : (
+          <>
         {/* 4 Analytics Overview Cards */}
-        <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 mb-8">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 mb-6 sm:mb-8">
           <div className="p-5 rounded-2xl glass-card border border-white/5">
             <div className="flex items-center justify-between mb-2">
               <span className="text-xs font-semibold text-slate-400">Total Bookings</span>
@@ -507,7 +1463,7 @@ export default function AdminDashboardPage() {
               </div>
             </div>
             <span className="text-2xl sm:text-3xl font-black text-white">{totalCount}</span>
-            <span className="block text-[11px] text-slate-500 mt-1">Across 4 sports</span>
+            <span className="block text-[11px] text-slate-500 mt-1">Across 5 sports</span>
           </div>
 
           <div className="p-5 rounded-2xl glass-card border border-white/5">
@@ -517,7 +1473,9 @@ export default function AdminDashboardPage() {
                 <CreditCard className="w-4 h-4" />
               </div>
             </div>
-            <span className="text-2xl sm:text-3xl font-black text-emerald-400">${totalAdvanceCollected}</span>
+            <span className="text-2xl sm:text-3xl font-black text-emerald-400">
+              ৳{totalAdvanceCollected.toLocaleString('en-US')}
+            </span>
             <span className="block text-[11px] text-emerald-500/80 mt-1">50% Advance Online</span>
           </div>
 
@@ -528,7 +1486,9 @@ export default function AdminDashboardPage() {
                 <DollarSign className="w-4 h-4" />
               </div>
             </div>
-            <span className="text-2xl sm:text-3xl font-black text-white">${totalRevenue}</span>
+            <span className="text-2xl sm:text-3xl font-black text-white">
+              ৳{totalRevenue.toLocaleString('en-US')}
+            </span>
             <span className="block text-[11px] text-slate-500 mt-1">Total projected gross</span>
           </div>
 
@@ -540,21 +1500,23 @@ export default function AdminDashboardPage() {
               </div>
             </div>
             <span className="text-2xl sm:text-3xl font-black text-amber-400">{pendingCount}</span>
-            <span className="block text-[11px] text-amber-500/80 mt-1">{approvedCount} slots approved</span>
+            <span className="block text-[11px] text-amber-500/80 mt-1">
+              {approvedCount} approved • {rejectedCount} rejected
+            </span>
           </div>
         </div>
 
         {/* Search, Date Calendar Filter & Status Bar */}
-        <div className="p-4 rounded-2xl glass-panel border border-white/10 mb-6 flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4">
+        <div className="p-4 rounded-2xl glass-panel border border-white/10 mb-6 flex flex-col lg:flex-row items-stretch lg:items-center justify-between gap-3 sm:gap-4">
           {/* Search Input */}
-          <div className="relative w-full md:w-72">
+          <div className="relative w-full lg:w-72">
             <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              placeholder="Search name, phone, txn ID..."
-              className="w-full pl-10 pr-4 py-2 rounded-xl glass-input text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500 placeholder:text-slate-500"
+              placeholder="Search name, phone, TrxID, method..."
+              className="w-full pl-10 pr-9 py-2.5 rounded-xl glass-input text-xs sm:text-sm text-white focus:outline-none focus:border-emerald-500 placeholder:text-slate-500"
             />
             {searchQuery && (
               <button
@@ -567,7 +1529,7 @@ export default function AdminDashboardPage() {
           </div>
 
           {/* Date Calendar Filter */}
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 w-full sm:w-auto">
             <span className="text-xs text-slate-400 shrink-0 flex items-center gap-1">
               <Calendar className="w-3.5 h-3.5 text-emerald-400" /> Date:
             </span>
@@ -575,38 +1537,256 @@ export default function AdminDashboardPage() {
               type="date"
               value={selectedDateFilter}
               onChange={(e) => setSelectedDateFilter(e.target.value)}
-              className="px-3 py-1.5 rounded-xl glass-input text-white text-xs focus:outline-none focus:border-emerald-500"
+              className="flex-1 sm:flex-initial w-full sm:w-auto px-3 py-2 rounded-xl glass-input text-white text-xs focus:outline-none focus:border-emerald-500"
             />
             {selectedDateFilter && (
               <button
                 onClick={() => setSelectedDateFilter('')}
-                className="px-2 py-1 rounded-lg bg-rose-500/20 text-rose-300 text-xs font-semibold hover:bg-rose-500/30"
+                className="px-2.5 py-2 rounded-lg bg-rose-500/20 text-rose-300 text-xs font-semibold hover:bg-rose-500/30 whitespace-nowrap shrink-0"
               >
-                Clear Date
+                Clear
               </button>
             )}
           </div>
 
           {/* Status Filter */}
-          <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
-            {['ALL', 'Pending', 'Approved'].map((status) => (
+          <div className="grid grid-cols-4 sm:flex sm:items-center gap-1.5 w-full sm:w-auto">
+            {[
+              { value: 'ALL', label: 'All' },
+              { value: 'pending', label: 'Pending' },
+              { value: 'approved', label: 'Approved' },
+              { value: 'rejected', label: 'Rejected' },
+            ].map((status) => (
               <button
-                key={status}
-                onClick={() => setSelectedStatusFilter(status)}
-                className={`px-3 py-1.5 rounded-lg text-xs font-semibold shrink-0 transition-all ${
-                  selectedStatusFilter === status
+                key={status.value}
+                onClick={() => setSelectedStatusFilter(status.value)}
+                className={`px-3 py-2 rounded-lg text-xs font-semibold text-center transition-all cursor-pointer whitespace-nowrap ${
+                  selectedStatusFilter === status.value
                     ? 'bg-emerald-600 text-white font-bold'
                     : 'bg-white/5 text-slate-400 hover:text-white'
                 }`}
               >
-                {status}
+                {status.label}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Bookings Data Table */}
-        <div className="rounded-3xl glass-panel border border-white/10 shadow-2xl overflow-hidden">
+        {/* Shared-Pitch Conflict Alert Banner */}
+        {conflictAlert && (
+          <div className="mb-6 p-4 rounded-2xl bg-rose-950/70 border border-rose-500/50 text-rose-200 text-xs sm:text-sm flex items-start justify-between gap-3 shadow-lg">
+            <div className="flex items-start gap-2.5">
+              <AlertCircle className="w-5 h-5 text-rose-400 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold text-rose-100 block">Shared Pitch Conflict Blocked</span>
+                <span>{conflictAlert}</span>
+              </div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setConflictAlert(null)}
+              className="p-1 rounded-lg text-rose-300 hover:text-white hover:bg-white/10 shrink-0 cursor-pointer"
+              aria-label="Dismiss alert"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+        )}
+
+        {/* Mobile Card View (< md) */}
+        <div className="block md:hidden space-y-4">
+          {filteredBookings.length === 0 ? (
+            <div className="p-8 rounded-2xl glass-panel border border-white/10 text-center space-y-2">
+              <Calendar className="w-8 h-8 text-slate-600 mx-auto" />
+              <p className="text-sm font-semibold text-slate-300">No bookings match criteria</p>
+              <p className="text-xs text-slate-500">
+                Try resetting date filters or add a manual walk-in reservation.
+              </p>
+            </div>
+          ) : (
+            filteredBookings.map((b) => {
+              const isUpdating = updatingId === b.id;
+              const isPending = b.status === 'pending';
+              const isApproved = b.status === 'approved';
+              return (
+                <div
+                  key={b.id}
+                  className="p-4 rounded-2xl glass-panel border border-white/10 shadow-xl space-y-3.5"
+                >
+                  {/* Card Top: Customer & Status */}
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-9 h-9 rounded-full bg-slate-800 text-slate-200 flex items-center justify-center font-bold text-xs shrink-0 border border-white/10">
+                        {b.name[0]}
+                      </div>
+                      <div className="min-w-0">
+                        <span className="block font-bold text-white text-sm leading-snug truncate">
+                          {b.name}
+                        </span>
+                        <span className="block text-[11px] font-mono text-slate-500">
+                          {b.id}
+                        </span>
+                      </div>
+                    </div>
+                    <div className="shrink-0">{getStatusBadge(b.status)}</div>
+                  </div>
+
+                  {/* Contact & Sport */}
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <a
+                      href={`tel:${b.phone}`}
+                      className="font-medium text-slate-200 hover:text-emerald-400 flex items-center gap-1.5"
+                    >
+                      <Phone className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>{b.phone}</span>
+                    </a>
+                    {getSportBadge(b.sport)}
+                  </div>
+
+                  {/* Date & Time Slot */}
+                  <div className="p-3 rounded-xl bg-white/[0.03] border border-white/10 flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <div className="flex items-center gap-1.5 font-semibold text-slate-200">
+                      <Calendar className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
+                      <span>{b.date}</span>
+                    </div>
+                    <div className="flex items-center gap-1.5 font-medium text-amber-300">
+                      <Clock className="w-3.5 h-3.5 text-amber-400 shrink-0" />
+                      <span>{b.timeSlot}</span>
+                    </div>
+                  </div>
+
+                  {/* Payment Percentage, Paid/Due Amounts, Method & Copyable TrxID */}
+                  {(() => {
+                    const pay = getPaymentBreakdown(b);
+                    return (
+                      <div className="p-3 rounded-xl bg-black/25 border border-white/10 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            {getPaymentMethodBadge(b.paymentMethod)}
+                            {getPaymentPercentBadge(b)}
+                          </div>
+                          <span className="text-[11px] font-semibold text-slate-400">
+                            Total {formatPriceForSport(b.sport, pay.total)}
+                          </span>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2 text-xs">
+                          <div className="px-2.5 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/20">
+                            <span className="block text-[10px] text-slate-400">Paid</span>
+                            <span className="font-bold text-emerald-400">
+                              {formatPriceForSport(b.sport, pay.paid)}
+                            </span>
+                          </div>
+                          <div className="px-2.5 py-1.5 rounded-lg bg-white/[0.04] border border-white/10">
+                            <span className="block text-[10px] text-slate-400">Due at Venue</span>
+                            <span className={`font-bold ${pay.due > 0 ? 'text-amber-300' : 'text-emerald-400'}`}>
+                              {formatPriceForSport(b.sport, pay.due)}
+                            </span>
+                          </div>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 bg-white/5 border border-white/10 px-2.5 py-1.5 rounded-lg">
+                          <div className="flex items-center gap-1.5 min-w-0">
+                            <Receipt className="w-3.5 h-3.5 text-slate-400 shrink-0" />
+                            <span className="text-xs font-mono font-bold text-amber-300 select-all truncate">
+                              {b.transactionId || 'No TrxID'}
+                            </span>
+                          </div>
+                          {b.transactionId && (
+                            <button
+                              type="button"
+                              onClick={() => handleCopyTrxId(b.transactionId)}
+                              className="p-1 rounded-md text-slate-400 hover:text-white hover:bg-white/10 transition-colors shrink-0 cursor-pointer"
+                              title="Copy Transaction ID"
+                            >
+                              <Copy className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })()}
+
+                  {b.notes && (
+                    <p className="text-[11px] text-amber-300/80 italic break-words">
+                      Note: {b.notes}
+                    </p>
+                  )}
+
+                  {/* Card Actions (Permission-Gated) */}
+                  <div className="pt-3 border-t border-white/10 flex flex-wrap items-center gap-2">
+                    {canEdit && (
+                      isPending ? (
+                        <>
+                          <button
+                            onClick={() => handleSetStatus(b.id, 'approved')}
+                            disabled={isUpdating}
+                            className="flex-1 min-w-[100px] px-3 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            <Check className="w-3.5 h-3.5 shrink-0" />
+                            <span>Approve</span>
+                          </button>
+                          <button
+                            onClick={() => handleSetStatus(b.id, 'rejected')}
+                            disabled={isUpdating}
+                            className="flex-1 min-w-[100px] px-3 py-2 rounded-xl text-xs font-bold bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/40 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                          >
+                            <X className="w-3.5 h-3.5 shrink-0" />
+                            <span>Reject</span>
+                          </button>
+                        </>
+                      ) : isApproved ? (
+                        <button
+                          onClick={() => handleSetStatus(b.id, 'rejected')}
+                          disabled={isUpdating}
+                          className="flex-1 min-w-[100px] px-3 py-2 rounded-xl text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                        >
+                          <X className="w-3.5 h-3.5 shrink-0" />
+                          <span>Reject</span>
+                        </button>
+                      ) : (
+                        <button
+                          onClick={() => handleSetStatus(b.id, 'approved')}
+                          disabled={isUpdating}
+                          className="flex-1 min-w-[100px] px-3 py-2 rounded-xl text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/40 flex items-center justify-center gap-1.5 transition-all cursor-pointer disabled:opacity-50"
+                        >
+                          <Check className="w-3.5 h-3.5 shrink-0" />
+                          <span>Approve</span>
+                        </button>
+                      )
+                    )}
+
+                    <a
+                      href={buildWhatsAppUrl(b)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-w-[110px] px-3 py-2 rounded-xl text-xs font-bold bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#25D366] border border-[#25D366]/40 flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                      title="Send WhatsApp confirmation message"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>WhatsApp</span>
+                    </a>
+
+                    {canDelete && (
+                      <button
+                        onClick={() => handleDelete(b.id, b.name)}
+                        disabled={isUpdating}
+                        className="px-3 py-2 rounded-xl text-slate-400 hover:text-rose-400 bg-white/5 hover:bg-rose-500/10 border border-white/10 hover:border-rose-500/30 transition-all cursor-pointer disabled:opacity-50"
+                        title="Delete booking"
+                        aria-label="Delete booking"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    )}
+                  </div>
+                </div>
+              );
+            })
+          )}
+        </div>
+
+        {/* Desktop Bookings Data Table (>= md) */}
+        <div className="hidden md:block rounded-3xl glass-panel border border-white/10 shadow-2xl overflow-hidden">
           <div className="overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs sm:text-sm">
               <thead>
@@ -615,7 +1795,7 @@ export default function AdminDashboardPage() {
                   <th className="py-4 px-4">Contact Phone</th>
                   <th className="py-4 px-4">Sport</th>
                   <th className="py-4 px-4">Date & Slot</th>
-                  <th className="py-4 px-4">Advance Paid</th>
+                  <th className="py-4 px-4">Payment & TrxID</th>
                   <th className="py-4 px-4">Status</th>
                   <th className="py-4 px-4 sm:px-6 text-right">Actions</th>
                 </tr>
@@ -635,7 +1815,9 @@ export default function AdminDashboardPage() {
                   </tr>
                 ) : (
                   filteredBookings.map((b) => {
-                    const isApproved = b.status === 'Approved';
+                    const isUpdating = updatingId === b.id;
+                    const isPending = b.status === 'pending';
+                    const isApproved = b.status === 'approved';
                     return (
                       <tr key={b.id} className="hover:bg-white/[0.02] transition-colors group">
                         {/* Customer */}
@@ -649,7 +1831,7 @@ export default function AdminDashboardPage() {
                                 {b.name}
                               </span>
                               <span className="text-[10px] font-mono text-slate-500">
-                                {b.id} {b.transactionId ? `• ${b.transactionId}` : ''}
+                                {b.id}
                               </span>
                               {b.notes && (
                                 <span className="block text-[11px] text-amber-300/80 italic mt-0.5 max-w-xs truncate" title={b.notes}>
@@ -690,61 +1872,102 @@ export default function AdminDashboardPage() {
                           </div>
                         </td>
 
-                        {/* Advance Paid */}
+                        {/* Payment Method, Percentage, Paid/Due & TrxID */}
                         <td className="py-4 px-4">
-                          {getPaymentStatusBadge(
-                            b.paymentStatus || 'Advance Paid (50%)',
-                            b.advanceAmount || Math.round((b.totalPrice || 50) * 0.5),
-                            b.paymentMethod
-                          )}
+                          {(() => {
+                            const pay = getPaymentBreakdown(b);
+                            return (
+                              <div className="space-y-1.5">
+                                <div className="flex flex-wrap items-center gap-1.5">
+                                  {getPaymentMethodBadge(b.paymentMethod)}
+                                  {getPaymentPercentBadge(b)}
+                                </div>
+                                <div className="flex items-center gap-2 text-[11px]">
+                                  <span className="font-bold text-emerald-400">
+                                    Paid: {formatPriceForSport(b.sport, pay.paid)}
+                                  </span>
+                                  <span className="text-slate-600">•</span>
+                                  <span className={pay.due > 0 ? 'font-semibold text-amber-300' : 'text-slate-400'}>
+                                    Due: {formatPriceForSport(b.sport, pay.due)}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-1 text-[11px] font-mono text-amber-300 bg-white/5 border border-white/10 px-2 py-0.5 rounded w-fit">
+                                  <Receipt className="w-3 h-3 text-slate-400 shrink-0" />
+                                  <span>{b.transactionId || 'No TrxID'}</span>
+                                </div>
+                              </div>
+                            );
+                          })()}
                         </td>
 
-                        {/* Status Toggle Button */}
+                        {/* Current Status */}
                         <td className="py-4 px-4">
-                          <button
-                            onClick={() => handleToggleStatus(b.id, b.status)}
-                            className={`px-3 py-1 rounded-full text-xs font-bold border flex items-center gap-1.5 transition-all cursor-pointer ${
-                              isApproved
-                                ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-400 hover:bg-emerald-500/20'
-                                : 'bg-amber-500/10 border-amber-500/30 text-amber-400 hover:bg-amber-500/20'
-                            }`}
-                            title="Click to toggle status (Pending / Approved)"
-                          >
-                            {isApproved ? (
-                              <>
-                                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                                <span>Approved</span>
-                              </>
-                            ) : (
-                              <>
-                                <Clock3 className="w-3.5 h-3.5 text-amber-400" />
-                                <span>Pending</span>
-                              </>
-                            )}
-                          </button>
+                          {getStatusBadge(b.status)}
                         </td>
 
-                        {/* Actions */}
+                        {/* Actions (Permission-Gated) */}
                         <td className="py-4 px-4 sm:px-6 text-right">
                           <div className="flex items-center justify-end gap-2">
-                            <button
-                              onClick={() => handleToggleStatus(b.id, b.status)}
-                              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-all cursor-pointer ${
-                                isApproved
-                                  ? 'bg-amber-500/10 hover:bg-amber-500/20 text-amber-300 border border-amber-500/30'
-                                  : 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-md'
-                              }`}
-                            >
-                              {isApproved ? 'Mark Pending' : 'Approve'}
-                            </button>
+                            {canEdit && (
+                              isPending ? (
+                                <>
+                                  <button
+                                    onClick={() => handleSetStatus(b.id, 'approved')}
+                                    disabled={isUpdating}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white shadow-md flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
+                                  >
+                                    <Check className="w-3.5 h-3.5" />
+                                    <span>Approve</span>
+                                  </button>
+                                  <button
+                                    onClick={() => handleSetStatus(b.id, 'rejected')}
+                                    disabled={isUpdating}
+                                    className="px-3 py-1.5 rounded-lg text-xs font-bold bg-rose-600/20 hover:bg-rose-600/35 text-rose-300 border border-rose-500/40 flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
+                                  >
+                                    <X className="w-3.5 h-3.5" />
+                                    <span>Reject</span>
+                                  </button>
+                                </>
+                              ) : isApproved ? (
+                                <button
+                                  onClick={() => handleSetStatus(b.id, 'rejected')}
+                                  disabled={isUpdating}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-rose-500/10 hover:bg-rose-500/20 text-rose-300 border border-rose-500/30 transition-all cursor-pointer disabled:opacity-50"
+                                >
+                                  Reject
+                                </button>
+                              ) : (
+                                <button
+                                  onClick={() => handleSetStatus(b.id, 'approved')}
+                                  disabled={isUpdating}
+                                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-600/20 hover:bg-emerald-600/35 text-emerald-300 border border-emerald-500/40 transition-all cursor-pointer disabled:opacity-50"
+                                >
+                                  Approve
+                                </button>
+                              )
+                            )}
 
-                            <button
-                              onClick={() => handleDelete(b.id, b.name)}
-                              className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer"
-                              title="Delete booking"
+                            <a
+                              href={buildWhatsAppUrl(b)}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="px-2.5 py-1.5 rounded-lg text-xs font-bold bg-[#25D366]/15 hover:bg-[#25D366]/25 text-[#25D366] border border-[#25D366]/40 flex items-center gap-1 transition-all cursor-pointer"
+                              title="Send WhatsApp confirmation message"
                             >
-                              <Trash2 className="w-4 h-4" />
-                            </button>
+                              <MessageCircle className="w-3.5 h-3.5" />
+                              <span>WhatsApp</span>
+                            </a>
+
+                            {canDelete && (
+                              <button
+                                onClick={() => handleDelete(b.id, b.name)}
+                                disabled={isUpdating}
+                                className="p-1.5 rounded-lg text-slate-500 hover:text-rose-400 hover:bg-rose-500/10 transition-all cursor-pointer disabled:opacity-50"
+                                title="Delete booking"
+                              >
+                                <Trash2 className="w-4 h-4" />
+                              </button>
+                            )}
                           </div>
                         </td>
                       </tr>
@@ -755,26 +1978,28 @@ export default function AdminDashboardPage() {
             </table>
           </div>
         </div>
+          </>
+        )}
       </main>
 
       {/* Add Manual Booking Modal */}
       <AnimatePresence>
         {isAddModalOpen && (
-          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm">
+          <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm overflow-y-auto">
             <motion.div
               initial={{ opacity: 0, scale: 0.95 }}
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.95 }}
-              className="w-full max-w-lg p-6 sm:p-8 rounded-3xl glass-panel border border-white/20 shadow-2xl bg-arena-surface"
+              className="w-full max-w-md sm:max-w-lg mx-4 sm:mx-auto my-auto max-h-[90vh] overflow-y-auto p-5 sm:p-8 rounded-3xl glass-panel border border-white/20 shadow-2xl bg-arena-surface"
             >
-              <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-6">
+              <div className="flex items-center justify-between pb-4 border-b border-white/10 mb-5 sm:mb-6">
                 <div>
-                  <h3 className="text-xl font-bold text-white">Log Walk-In / Phone Booking</h3>
+                  <h3 className="text-lg sm:text-xl font-bold text-white">Log Walk-In / Phone Booking</h3>
                   <p className="text-xs text-slate-400">Add reservation directly to arena schedule</p>
                 </div>
                 <button
                   onClick={() => setIsAddModalOpen(false)}
-                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10"
+                  className="p-2 rounded-xl text-slate-400 hover:text-white hover:bg-white/10 shrink-0"
                 >
                   <X className="w-5 h-5" />
                 </button>
@@ -789,13 +2014,13 @@ export default function AdminDashboardPage() {
                     type="text"
                     value={newCustomerName}
                     onChange={(e) => setNewCustomerName(e.target.value)}
-                    placeholder="Full name"
+                    placeholder=""
                     required
                     className="w-full px-4 py-2.5 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
                       Phone Number *
@@ -804,7 +2029,7 @@ export default function AdminDashboardPage() {
                       type="tel"
                       value={newCustomerPhone}
                       onChange={(e) => setNewCustomerPhone(e.target.value)}
-                      placeholder="+1 (555)..."
+                      placeholder=""
                       required
                       className="w-full px-4 py-2.5 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500"
                     />
@@ -817,26 +2042,34 @@ export default function AdminDashboardPage() {
                       type="email"
                       value={newCustomerEmail}
                       onChange={(e) => setNewCustomerEmail(e.target.value)}
-                      placeholder="player@email.com"
+                      placeholder=""
                       className="w-full px-4 py-2.5 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500"
                     />
                   </div>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
                       Sport Arena
                     </label>
                     <select
                       value={newSport}
-                      onChange={(e) => setNewSport(e.target.value as SportType)}
+                      onChange={(e) => {
+                        const nextSport = e.target.value as SportType;
+                        setNewSport(nextSport);
+                        const nextSlots = getTimeSlotsForSport(nextSport);
+                        if (!nextSlots.some((s) => s.time === newTimeSlot)) {
+                          setNewTimeSlot(nextSlots[0]?.time || '07:00 PM - 08:00 PM');
+                        }
+                      }}
                       className="w-full px-3 py-2.5 rounded-xl glass-input text-white text-xs sm:text-sm focus:outline-none focus:border-emerald-500"
                     >
-                      <option value="Football Turf">Football Turf</option>
-                      <option value="Cricket Pitch">Cricket Pitch</option>
-                      <option value="Badminton Court">Badminton Court</option>
-                      <option value="Swimming Pool">Swimming Pool</option>
+                      <option value="Football Turf">Football Turf (Main Turf)</option>
+                      <option value="Long Pitch Cricket">Long Pitch Cricket (Main Turf)</option>
+                      <option value="Badminton Court">Badminton Court (Court Turf)</option>
+                      <option value="Short Pitch Cricket">Short Pitch Cricket (Court Turf)</option>
+                      <option value="Swimming Pool" disabled>Swimming Pool (Coming Soon)</option>
                     </select>
                   </div>
 
@@ -847,6 +2080,7 @@ export default function AdminDashboardPage() {
                     <input
                       type="date"
                       value={newDate}
+                      min={getBangladeshTodayDateStr()}
                       onChange={(e) => setNewDate(e.target.value)}
                       required
                       className="w-full px-3 py-2.5 rounded-xl glass-input text-white text-xs sm:text-sm focus:outline-none focus:border-emerald-500"
@@ -856,52 +2090,100 @@ export default function AdminDashboardPage() {
 
                 <div>
                   <label className="block text-xs font-semibold text-slate-300 mb-1">
-                    Time Slot
+                    Available Time Slot *
                   </label>
                   <select
                     value={newTimeSlot}
                     onChange={(e) => setNewTimeSlot(e.target.value)}
                     className="w-full px-3 py-2.5 rounded-xl glass-input text-white text-xs sm:text-sm focus:outline-none focus:border-emerald-500"
                   >
-                    {TIME_SLOTS.map((s) => (
-                      <option key={s.id} value={s.time}>
-                        {s.time} ({s.category})
-                      </option>
-                    ))}
+                    {getTimeSlotsForSport(newSport).map((s) => {
+                      const slotLock = getSlotLockInfo(newDate, newSport, s.time);
+                      const isLocked = slotLock !== null;
+                      const isPassed = isSlotInPast(newDate, s.time);
+                      return (
+                        <option key={s.id} value={s.time} disabled={isLocked || isPassed}>
+                          {s.time} ({s.category}) — ৳
+                          {getSlotPrice(newSport, s.time).toLocaleString('en-US')}
+                          {isPassed
+                            ? ' [Passed]'
+                            : slotLock
+                            ? slotLock.status === 'pending'
+                              ? ` [Pending: ${slotLock.sport}]`
+                              : ` [Booked: ${slotLock.sport}]`
+                            : ''}
+                        </option>
+                      );
+                    })}
                   </select>
                 </div>
 
-                <div className="grid grid-cols-2 gap-3">
+                {/* Live Price Preview for Selected Manual Slot */}
+                {(() => {
+                  const slotRate = getSlotPrice(newSport, newTimeSlot);
+                  const paidNow = newPaymentPercent === '100' ? slotRate : Math.round(slotRate * 0.5);
+                  const remaining = Math.max(0, slotRate - paidNow);
+                  return (
+                    <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center justify-between gap-2 text-xs">
+                      <div>
+                        <span className="text-slate-400 block text-[10px]">Slot Rate</span>
+                        <span className="font-bold text-white">৳{slotRate.toLocaleString('en-US')}</span>
+                      </div>
+                      <div>
+                        <span className="text-emerald-300 block text-[10px]">Paid Now ({newPaymentPercent}%)</span>
+                        <span className="font-black text-emerald-400">৳{paidNow.toLocaleString('en-US')}</span>
+                      </div>
+                      <div className="text-right">
+                        <span className="text-slate-400 block text-[10px]">Due at Venue</span>
+                        <span className="font-bold text-amber-300">৳{remaining.toLocaleString('en-US')}</span>
+                      </div>
+                    </div>
+                  );
+                })()}
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      Payment Option
+                      Payment Percentage *
                     </label>
                     <select
-                      value={newPaymentStatus}
-                      onChange={(e) => setNewPaymentStatus(e.target.value as PaymentStatus)}
+                      value={newPaymentPercent}
+                      onChange={(e) => setNewPaymentPercent(e.target.value as '50' | '100')}
                       className="w-full px-3 py-2.5 rounded-xl glass-input text-white text-xs focus:outline-none focus:border-emerald-500"
                     >
-                      <option value="Advance Paid (50%)">Advance Paid (50%)</option>
-                      <option value="Paid in Full (100%)">Paid in Full (100%)</option>
-                      <option value="Pay at Venue (Pending)">Pay at Venue (Pending)</option>
+                      <option value="50">50% Advance</option>
+                      <option value="100">100% Full Paid</option>
                     </select>
                   </div>
 
                   <div>
                     <label className="block text-xs font-semibold text-slate-300 mb-1">
-                      Payment Method
+                      Payment Method *
                     </label>
                     <select
                       value={newPaymentMethod}
                       onChange={(e) => setNewPaymentMethod(e.target.value as PaymentMethod)}
                       className="w-full px-3 py-2.5 rounded-xl glass-input text-white text-xs focus:outline-none focus:border-emerald-500"
                     >
+                      <option value="Cash">Cash</option>
                       <option value="bKash">bKash</option>
                       <option value="Nagad">Nagad</option>
-                      <option value="Stripe / Credit Card">Card / Stripe</option>
-                      <option value="Cash at Venue">Cash at Venue</option>
+                      <option value="Rocket">Rocket</option>
                     </select>
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-slate-300 mb-1">
+                    Transaction ID / Receipt Ref {newPaymentMethod === 'Cash' ? '(Optional for Cash)' : '(Optional)'}
+                  </label>
+                  <input
+                    type="text"
+                    value={newTransactionId}
+                    onChange={(e) => setNewTransactionId(e.target.value)}
+                    placeholder=""
+                    className="w-full px-3 py-2.5 rounded-xl glass-input text-white text-xs font-mono focus:outline-none focus:border-emerald-500"
+                  />
                 </div>
 
                 <div>
@@ -912,30 +2194,33 @@ export default function AdminDashboardPage() {
                     type="text"
                     value={newNotes}
                     onChange={(e) => setNewNotes(e.target.value)}
-                    placeholder="e.g. Paid in cash at reception"
+                    placeholder=""
                     className="w-full px-4 py-2.5 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500"
                   />
                 </div>
 
                 {addModalError && (
-                  <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/30 text-rose-300 text-xs">
-                    {addModalError}
+                  <div className="p-3 rounded-xl bg-rose-950/60 border border-rose-500/30 text-rose-300 text-xs flex items-center gap-2">
+                    <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
+                    <span>{addModalError}</span>
                   </div>
                 )}
 
                 <div className="pt-4 flex items-center justify-end gap-3">
                   <button
                     type="button"
+                    disabled={isSavingManual}
                     onClick={() => setIsAddModalOpen(false)}
-                    className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white"
+                    className="px-4 py-2.5 rounded-xl text-xs font-semibold text-slate-300 hover:text-white cursor-pointer"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
-                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 cursor-pointer"
+                    disabled={isSavingManual}
+                    className="px-5 py-2.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-xs shadow-lg shadow-emerald-500/20 cursor-pointer disabled:opacity-50"
                   >
-                    Save Slot Booking
+                    {isSavingManual ? 'Saving & Approving...' : 'Confirm & Save Booking'}
                   </button>
                 </div>
               </form>
@@ -943,6 +2228,14 @@ export default function AdminDashboardPage() {
           </div>
         )}
       </AnimatePresence>
+
+      {/* Change Password Modal (Any Logged-in Admin User) */}
+      <ChangePasswordModal
+        isOpen={isChangePasswordOpen}
+        username={currentUser.username}
+        onClose={() => setIsChangePasswordOpen(false)}
+        onSuccess={(msg) => showToast(msg)}
+      />
     </div>
   );
 }

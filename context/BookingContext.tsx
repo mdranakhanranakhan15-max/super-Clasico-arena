@@ -2,7 +2,18 @@
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
 import { Booking, BookingStatus, PaymentMethod, PaymentStatus, SportType } from '@/lib/types';
-import { INITIAL_BOOKINGS } from '@/lib/data';
+import {
+  INITIAL_BOOKINGS,
+  getSlotPrice,
+  getPitchGroupKey,
+  isActiveBookingStatus,
+  isSlotInPast,
+} from '@/lib/data';
+
+export interface SlotLockInfo {
+  sport: string;
+  status: 'pending' | 'approved';
+}
 
 interface BookingContextType {
   bookings: Booking[];
@@ -19,15 +30,19 @@ interface BookingContextType {
     totalPrice?: number;
     advanceAmount?: number;
     paymentStatus?: PaymentStatus;
-    paymentMethod?: PaymentMethod;
-    transactionId?: string;
+    paymentMethod: PaymentMethod;
+    transactionId: string;
+    status?: BookingStatus;
+    isManualBooking?: boolean;
     notes?: string;
   }) => Promise<{ success: boolean; booking?: Booking; error?: string }>;
-  toggleBookingStatus: (id: string) => Promise<boolean>;
-  updateStatus: (id: string, status: BookingStatus) => Promise<boolean>;
-  removeBooking: (id: string) => Promise<boolean>;
+  toggleBookingStatus: (id: string) => Promise<{ success: boolean; error?: string }>;
+  updateStatus: (id: string, status: BookingStatus) => Promise<{ success: boolean; error?: string }>;
+  removeBooking: (id: string) => Promise<{ success: boolean; error?: string }>;
   refreshBookings: () => Promise<void>;
   isSlotBooked: (date: string, sport: SportType, timeSlot: string) => boolean;
+  getSlotConflict: (date: string, sport: SportType, timeSlot: string) => SportType | null;
+  getSlotLockInfo: (date: string, sport: SportType, timeSlot: string) => SlotLockInfo | null;
   getBookedSlots: (date: string, sport: SportType) => string[];
   selectedSportForBooking: SportType | null;
   setSelectedSportForBooking: (sport: SportType | null) => void;
@@ -35,7 +50,7 @@ interface BookingContextType {
 
 const BookingContext = createContext<BookingContextType | undefined>(undefined);
 
-const LOCAL_STORAGE_KEY = 'playgrid_bookings_v2';
+const LOCAL_STORAGE_KEY = 'super_clasico_bookings_v4';
 
 export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
   const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
@@ -97,25 +112,66 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   }, [bookings]);
 
-  // Real-time slot status checker
-  const isSlotBooked = useCallback(
-    (date: string, sport: SportType, timeSlot: string): boolean => {
-      return bookings.some(
-        (b) =>
-          b.date === date &&
-          b.sport === sport &&
-          b.timeSlot === timeSlot &&
-          b.status !== 'Cancelled'
-      );
+  // Shared-pitch aware lock checker: BOTH 'pending' AND 'approved' bookings in the same pitchGroupKey lock a slot
+  const getSlotLockInfo = useCallback(
+    (date: string, sport: SportType, timeSlot: string): SlotLockInfo | null => {
+      const targetKey = getPitchGroupKey(sport);
+      const cleanDate = (date || '').trim();
+      const normSlot = (timeSlot || '').trim().replace(/\s+/g, ' ').toLowerCase();
+
+      let pendingMatch: SlotLockInfo | null = null;
+      for (const b of bookings) {
+        if (!isActiveBookingStatus(b.status)) continue;
+        if ((b.date || '').trim() !== cleanDate) continue;
+        const bSlotNorm = (b.timeSlot || '').trim().replace(/\s+/g, ' ').toLowerCase();
+        if (bSlotNorm !== normSlot) continue;
+        if (getPitchGroupKey(b.sport) !== targetKey) continue;
+
+        const normalizedStatus: 'pending' | 'approved' =
+          String(b.status).trim().toLowerCase() === 'approved' ? 'approved' : 'pending';
+        if (normalizedStatus === 'approved') {
+          return { sport: b.sport, status: 'approved' };
+        }
+        if (!pendingMatch) {
+          pendingMatch = { sport: b.sport, status: 'pending' };
+        }
+      }
+      return pendingMatch;
     },
     [bookings]
   );
 
+  const getSlotConflict = useCallback(
+    (date: string, sport: SportType, timeSlot: string): SportType | null => {
+      const lock = getSlotLockInfo(date, sport, timeSlot);
+      return lock ? (lock.sport as SportType) : null;
+    },
+    [getSlotLockInfo]
+  );
+
+  const isSlotBooked = useCallback(
+    (date: string, sport: SportType, timeSlot: string): boolean => {
+      return getSlotLockInfo(date, sport, timeSlot) !== null;
+    },
+    [getSlotLockInfo]
+  );
+
   const getBookedSlots = useCallback(
     (date: string, sport: SportType): string[] => {
-      return bookings
-        .filter((b) => b.date === date && b.sport === sport && b.status !== 'Cancelled')
-        .map((b) => b.timeSlot);
+      const targetKey = getPitchGroupKey(sport);
+      const cleanDate = (date || '').trim();
+      return Array.from(
+        new Set(
+          bookings
+            .filter(
+              (b) =>
+                (b.date || '').trim() === cleanDate &&
+                getPitchGroupKey(b.sport) === targetKey &&
+                isActiveBookingStatus(b.status)
+            )
+            .map((b) => b.timeSlot)
+        )
+      );
     },
     [bookings]
   );
@@ -131,75 +187,76 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     totalPrice?: number;
     advanceAmount?: number;
     paymentStatus?: PaymentStatus;
-    paymentMethod?: PaymentMethod;
-    transactionId?: string;
+    paymentMethod: PaymentMethod;
+    transactionId: string;
+    status?: BookingStatus;
+    isManualBooking?: boolean;
     notes?: string;
   }) => {
-    // Check locally first to prevent double booking
-    if (isSlotBooked(data.date, data.sport, data.timeSlot)) {
+    // Strictly block past dates and already-started time slots (Bangladesh Time / Asia/Dhaka)
+    if (isSlotInPast(data.date, data.timeSlot)) {
       return {
         success: false,
-        error: `Slot "${data.timeSlot}" on ${data.date} is already reserved for ${data.sport}.`,
+        error: 'Cannot book a past date or a time slot that has already started.',
+      };
+    }
+
+    // BOTH 'pending' and 'approved' bookings on the same shared pitch group lock the slot
+    const conflictingLock = getSlotLockInfo(data.date, data.sport, data.timeSlot);
+    if (conflictingLock) {
+      return {
+        success: false,
+        error:
+          'This time slot is already booked or pending approval on this pitch. Please choose another slot.',
+      };
+    }
+
+    if (!data.isManualBooking && data.paymentMethod !== 'Cash' && (!data.transactionId || !data.transactionId.trim())) {
+      return {
+        success: false,
+        error: 'Transaction ID (TrxID) is required.',
       };
     }
 
     try {
-      const total = data.totalPrice || 50;
-      const advance = data.advanceAmount !== undefined ? data.advanceAmount : total * 0.5;
-
-      const optimisticBooking: Booking = {
-        id: `BK-${Math.floor(1000 + Math.random() * 9000)}`,
-        name: data.name.trim(),
-        phone: data.phone.trim(),
-        email: data.email?.trim(),
-        sport: data.sport,
-        date: data.date,
-        timeSlot: data.timeSlot,
-        durationHours: data.durationHours || 1,
-        totalPrice: total,
-        advanceAmount: advance,
-        paymentStatus: data.paymentStatus || 'Advance Paid (50%)',
-        paymentMethod: data.paymentMethod || 'bKash',
-        transactionId: data.transactionId || `TXN-BK-${Math.floor(10000 + Math.random() * 90000)}`,
-        notes: data.notes,
-        status: 'Approved',
-        createdAt: new Date().toISOString(),
-      };
+      const total = data.totalPrice || getSlotPrice(data.sport, data.timeSlot);
+      const advance = data.advanceAmount !== undefined ? data.advanceAmount : Math.round(total * 0.5);
+      const bookingStatus: BookingStatus = data.status || 'pending';
 
       const res = await fetch('/api/bookings', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           ...data,
+          transactionId: (data.transactionId || '').trim(),
           advanceAmount: advance,
           totalPrice: total,
           paymentStatus: data.paymentStatus || 'Advance Paid (50%)',
+          status: bookingStatus,
+          isManualBooking: Boolean(data.isManualBooking),
         }),
       });
 
-      if (res.ok) {
-        const resData = await res.json();
-        if (resData.success && resData.booking) {
-          setBookings((prev) => [resData.booking, ...prev]);
-          return { success: true, booking: resData.booking };
-        } else {
-          return { success: false, error: resData.message || 'Slot already booked' };
-        }
+      const resData = await res.json();
+
+      if (res.ok && resData.success && resData.booking) {
+        setBookings((prev) => [resData.booking, ...prev]);
+        return { success: true, booking: resData.booking };
       }
 
       if (res.status === 409) {
-        const resData = await res.json();
-        return { success: false, error: resData.message || 'Slot already reserved' };
+        fetchBookings();
       }
 
-      // Optimistic save
-      setBookings((prev) => [optimisticBooking, ...prev]);
-      return { success: true, booking: optimisticBooking };
+      return {
+        success: false,
+        error: resData.error || resData.message || 'Failed to submit booking. Please try again.',
+      };
     } catch (err: any) {
       console.error('Error adding booking:', err);
-      // Fallback local save
-      const total = data.totalPrice || 50;
-      const advance = data.advanceAmount !== undefined ? data.advanceAmount : total * 0.5;
+      // Network fallback local save with pending status
+      const total = data.totalPrice || getSlotPrice(data.sport, data.timeSlot);
+      const advance = data.advanceAmount !== undefined ? data.advanceAmount : Math.round(total * 0.5);
       const fallbackBooking: Booking = {
         id: `BK-${Math.floor(1000 + Math.random() * 9000)}`,
         name: data.name.trim(),
@@ -212,10 +269,10 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         totalPrice: total,
         advanceAmount: advance,
         paymentStatus: data.paymentStatus || 'Advance Paid (50%)',
-        paymentMethod: data.paymentMethod || 'bKash',
-        transactionId: data.transactionId || `TXN-BK-${Math.floor(10000 + Math.random() * 90000)}`,
+        paymentMethod: data.paymentMethod,
+        transactionId: data.transactionId.trim(),
         notes: data.notes,
-        status: 'Approved',
+        status: data.status || 'pending',
         createdAt: new Date().toISOString(),
       };
       setBookings((prev) => [fallbackBooking, ...prev]);
@@ -223,41 +280,69 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     }
   };
 
-  const updateStatus = async (id: string, status: BookingStatus): Promise<boolean> => {
+  const updateStatus = async (
+    id: string,
+    status: BookingStatus
+  ): Promise<{ success: boolean; error?: string }> => {
+    const previousBookings = bookings;
     setBookings((prev) =>
       prev.map((b) => (b.id === id ? { ...b, status } : b))
     );
 
     try {
-      const res = await fetch('/api/bookings', {
+      const res = await fetch(`/api/bookings/${encodeURIComponent(id)}`, {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ id, status }),
+        body: JSON.stringify({ status }),
       });
-      return res.ok;
-    } catch (err) {
+
+      const resData = await res.json().catch(() => ({}));
+
+      if (!res.ok) {
+        setBookings(previousBookings);
+        return {
+          success: false,
+          error: resData.message || 'Failed to update booking status.',
+        };
+      }
+
+      if (resData.booking) {
+        setBookings((prev) =>
+          prev.map((b) => (b.id === id ? { ...b, ...resData.booking } : b))
+        );
+      }
+      return { success: true };
+    } catch (err: any) {
       console.error('Failed to update status on server:', err);
-      return true;
+      setBookings(previousBookings);
+      return { success: false, error: err?.message || 'Network error while updating status.' };
     }
   };
 
-  const toggleBookingStatus = async (id: string): Promise<boolean> => {
+  const toggleBookingStatus = async (id: string): Promise<{ success: boolean; error?: string }> => {
     const booking = bookings.find((b) => b.id === id);
-    if (!booking) return false;
-    const nextStatus: BookingStatus = booking.status === 'Approved' ? 'Pending' : 'Approved';
+    if (!booking) return { success: false, error: 'Booking not found' };
+    const nextStatus: BookingStatus = booking.status === 'approved' ? 'pending' : 'approved';
     return updateStatus(id, nextStatus);
   };
 
-  const removeBooking = async (id: string): Promise<boolean> => {
+  const removeBooking = async (id: string): Promise<{ success: boolean; error?: string }> => {
+    const previous = bookings;
     setBookings((prev) => prev.filter((b) => b.id !== id));
     try {
-      const res = await fetch(`/api/bookings?id=${encodeURIComponent(id)}`, {
+      const res = await fetch(`/api/bookings/${encodeURIComponent(id)}`, {
         method: 'DELETE',
       });
-      return res.ok;
-    } catch (err) {
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        setBookings(previous);
+        return { success: false, error: data.message || 'Failed to delete booking.' };
+      }
+      return { success: true };
+    } catch (err: any) {
       console.error('Failed to delete on server:', err);
-      return true;
+      setBookings(previous);
+      return { success: false, error: err?.message || 'Network error while deleting booking.' };
     }
   };
 
@@ -273,6 +358,8 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         removeBooking,
         refreshBookings: fetchBookings,
         isSlotBooked,
+        getSlotConflict,
+        getSlotLockInfo,
         getBookedSlots,
         selectedSportForBooking,
         setSelectedSportForBooking,

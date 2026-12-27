@@ -11,6 +11,7 @@ import {
   AlertCircle,
   Flame,
   Trophy,
+  Target,
   Zap,
   Waves,
   Sparkles,
@@ -22,9 +23,19 @@ import {
   Calendar as CalendarIcon,
   CreditCard,
 } from 'lucide-react';
-import { useBookings } from '@/context/BookingContext';
+import { useBookings, SlotLockInfo } from '@/context/BookingContext';
 import { Booking, SportType } from '@/lib/types';
-import { FACILITIES, TIME_SLOTS } from '@/lib/data';
+import {
+  FACILITIES,
+  getTimeSlotsForSport,
+  getSlotPrice,
+  formatPriceForSport,
+  getSharedPitchLabel,
+  getBangladeshTodayDateStr,
+  isSlotInPast,
+  isActiveBookingStatus,
+  getPitchGroupKey,
+} from '@/lib/data';
 import CalendarPicker from './CalendarPicker';
 import PaymentModal from './PaymentModal';
 
@@ -33,13 +44,19 @@ export default function BookingSection() {
     bookings,
     selectedSportForBooking,
     setSelectedSportForBooking,
-    isSlotBooked,
+    getSlotLockInfo,
+    refreshBookings,
   } = useBookings();
 
-  // Form State
+  // Live slot locks fetched from the API (BOTH 'pending' AND 'approved' bookings across shared pitchGroup)
+  const [apiBookedSlots, setApiBookedSlots] = useState<string[] | null>(null);
+  const [apiSlotLocks, setApiSlotLocks] = useState<Record<string, SlotLockInfo> | null>(null);
+
+  // Form State (default to today's Bangladesh date)
   const [sport, setSport] = useState<SportType>('Football Turf');
-  const [date, setDate] = useState<string>(() => new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState<string>(() => getBangladeshTodayDateStr());
   const [timeSlot, setTimeSlot] = useState<string>('');
+  const [nowTick, setNowTick] = useState<number>(() => Date.now());
   const [name, setName] = useState<string>('');
   const [phone, setPhone] = useState<string>('');
   const [email, setEmail] = useState<string>('');
@@ -50,44 +67,134 @@ export default function BookingSection() {
   const [confirmedBooking, setConfirmedBooking] = useState<Booking | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
 
-  // Sync with global selected sport if triggered from facilities section
+  // Sync with global selected sport if triggered from facilities section (ignore comingSoon facilities)
   useEffect(() => {
     if (selectedSportForBooking) {
-      setSport(selectedSportForBooking);
+      const target = FACILITIES.find((f) => f.name === selectedSportForBooking);
+      if (!target?.comingSoon) {
+        setSport(selectedSportForBooking);
+      }
     }
   }, [selectedSportForBooking]);
 
   const selectedFacility = FACILITIES.find((f) => f.name === sport) || FACILITIES[0];
+  const availableSlots = useMemo(() => getTimeSlotsForSport(sport), [sport]);
 
   // Calculate pricing for currently selected slot
-  const currentSlotObj = TIME_SLOTS.find((s) => s.time === timeSlot);
-  const isPeak = currentSlotObj ? currentSlotObj.peak : false;
-  const totalPrice = isPeak
-    ? selectedFacility.peakPricePerHour || selectedFacility.pricePerHour
-    : selectedFacility.pricePerHour;
+  const totalPrice = getSlotPrice(sport, timeSlot);
   const advanceAmount = Math.round(totalPrice * 0.5);
 
-  // Map of bookings count per date for calendar indicator dots
+  // Map of active ('pending' + 'approved') bookings count per date for calendar indicator dots
   const bookedDatesCount = useMemo(() => {
     const counts: Record<string, number> = {};
     bookings.forEach((b) => {
-      if (b.status !== 'Cancelled') {
+      if (isActiveBookingStatus(b.status)) {
         counts[b.date] = (counts[b.date] || 0) + 1;
       }
     });
     return counts;
   }, [bookings]);
 
-  // When date or sport changes, if previously selected timeSlot is now booked, reset timeSlot
+  // Fetch live slot locks ('pending' AND 'approved') from API with cache: 'no-store' when date or sport changes
   useEffect(() => {
-    if (timeSlot && isSlotBooked(date, sport, timeSlot)) {
+    let cancelled = false;
+    async function fetchAvailability() {
+      if (!date || !sport) return;
+      try {
+        const res = await fetch(
+          `/api/bookings?date=${encodeURIComponent(date)}&sport=${encodeURIComponent(sport)}&_t=${Date.now()}`,
+          { cache: 'no-store' }
+        );
+        if (res.ok) {
+          const data = await res.json();
+          if (!cancelled && data.success && Array.isArray(data.bookedSlots)) {
+            setApiBookedSlots(data.bookedSlots);
+            if (data.slotLockMap && typeof data.slotLockMap === 'object') {
+              setApiSlotLocks(data.slotLockMap);
+            } else if (data.slotConflictMap && typeof data.slotConflictMap === 'object') {
+              const converted: Record<string, SlotLockInfo> = {};
+              for (const [k, v] of Object.entries(data.slotConflictMap)) {
+                converted[k] = { sport: String(v), status: 'approved' };
+              }
+              setApiSlotLocks(converted);
+            } else {
+              setApiSlotLocks({});
+            }
+            return;
+          }
+        }
+      } catch {
+        // Fallback to BookingContext state
+      }
+      if (!cancelled) {
+        setApiBookedSlots(null);
+        setApiSlotLocks(null);
+      }
+    }
+    fetchAvailability();
+    return () => {
+      cancelled = true;
+    };
+  }, [date, sport, bookings, nowTick]);
+
+  // Refresh bookings on window focus so admin actions and new customer submissions reflect immediately
+  useEffect(() => {
+    const handleFocus = () => {
+      refreshBookings();
+    };
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [refreshBookings]);
+
+  // Returns lock info if a 'pending' OR 'approved' booking exists in the same normalized pitchGroupKey
+  const getSlotLock = (slotTime: string): SlotLockInfo | null => {
+    if (apiSlotLocks !== null) {
+      if (apiSlotLocks[slotTime]) return apiSlotLocks[slotTime];
+      const normSlot = slotTime.trim().replace(/\s+/g, ' ').toLowerCase();
+      for (const [key, val] of Object.entries(apiSlotLocks)) {
+        if (key.trim().replace(/\s+/g, ' ').toLowerCase() === normSlot) {
+          return val;
+        }
+      }
+    }
+    if (apiBookedSlots !== null && apiBookedSlots.includes(slotTime)) {
+      return { sport, status: 'pending' };
+    }
+    return getSlotLockInfo(date, sport, slotTime);
+  };
+
+  const checkSlotBooked = (slotTime: string): boolean => {
+    return getSlotLock(slotTime) !== null;
+  };
+
+  // Keep Bangladesh clock & live availability synced every 30s
+  useEffect(() => {
+    const interval = setInterval(() => {
+      setNowTick(Date.now());
+    }, 30000);
+    return () => clearInterval(interval);
+  }, []);
+
+  // When date, sport, or clock changes, reset timeSlot if it is no longer available, not in this sport's slots, or already passed
+  useEffect(() => {
+    if (
+      timeSlot &&
+      (!availableSlots.some((s) => s.time === timeSlot) ||
+        checkSlotBooked(timeSlot) ||
+        isSlotInPast(date, timeSlot, new Date(nowTick)))
+    ) {
       setTimeSlot('');
     }
-  }, [date, sport, timeSlot, isSlotBooked]);
+  }, [date, sport, timeSlot, availableSlots, apiBookedSlots, apiSlotLocks, getSlotLockInfo, nowTick]);
 
   const handleOpenCheckout = (e: React.FormEvent) => {
     e.preventDefault();
     setFormError(null);
+
+    if (selectedFacility.comingSoon) {
+      setFormError(`${selectedFacility.name} is coming soon and cannot be booked yet.`);
+      return;
+    }
 
     if (!name.trim()) {
       setFormError('Please enter your full name');
@@ -106,17 +213,32 @@ export default function BookingSection() {
       return;
     }
 
-    if (isSlotBooked(date, sport, timeSlot)) {
-      setFormError('This slot is already booked. Please choose another slot.');
+    if (isSlotInPast(date, timeSlot)) {
+      setFormError('Cannot book a past date or a time slot that has already started.');
+      setTimeSlot('');
+      return;
+    }
+
+    const lockInfo = getSlotLock(timeSlot);
+    if (lockInfo) {
+      setFormError(
+        'This time slot is already booked or pending approval on this pitch. Please choose another slot.'
+      );
+      setTimeSlot('');
       return;
     }
 
     setIsPaymentModalOpen(true);
   };
 
-  const handlePaymentSuccess = (booking: Booking) => {
+  const handlePaymentSuccess = (_booking: Booking) => {
     setIsPaymentModalOpen(false);
-    setConfirmedBooking(booking);
+    setConfirmedBooking(null);
+    setTimeSlot('');
+    setName('');
+    setPhone('');
+    setEmail('');
+    setNotes('');
   };
 
   const handleResetForm = () => {
@@ -132,10 +254,12 @@ export default function BookingSection() {
     switch (s) {
       case 'Football Turf':
         return <Flame className="w-5 h-5" />;
-      case 'Cricket Pitch':
+      case 'Long Pitch Cricket':
         return <Trophy className="w-5 h-5" />;
       case 'Badminton Court':
         return <Zap className="w-5 h-5" />;
+      case 'Short Pitch Cricket':
+        return <Target className="w-5 h-5" />;
       case 'Swimming Pool':
         return <Waves className="w-5 h-5" />;
     }
@@ -166,27 +290,30 @@ export default function BookingSection() {
         <div className="max-w-6xl mx-auto">
           <AnimatePresence mode="wait">
             {confirmedBooking ? (
-              /* Success Receipt & Confirmation Screen */
+              /* Pending Verification Receipt & Confirmation Screen */
               <motion.div
                 key="confirmation"
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="p-8 sm:p-12 rounded-3xl glass-panel border border-emerald-500/40 text-center shadow-2xl relative overflow-hidden"
+                className="p-8 sm:p-12 rounded-3xl glass-panel border border-amber-500/40 text-center shadow-2xl relative overflow-hidden"
               >
-                <div className="w-20 h-20 rounded-full bg-emerald-500/20 border border-emerald-500/40 text-emerald-400 flex items-center justify-center mx-auto mb-6 shadow-xl shadow-emerald-500/20">
-                  <CheckCircle2 className="w-10 h-10" />
+                <div className="w-20 h-20 rounded-full bg-amber-500/20 border border-amber-500/40 text-amber-400 flex items-center justify-center mx-auto mb-6 shadow-xl shadow-amber-500/20">
+                  <Clock className="w-10 h-10" />
                 </div>
 
-                <span className="inline-block px-3 py-1 rounded-full bg-emerald-500/20 text-emerald-300 text-xs font-bold uppercase tracking-wider mb-2">
-                  ✓ Slot Locked & Payment Confirmed
+                <span className="inline-block px-3 py-1 rounded-full bg-amber-500/20 text-amber-300 text-xs font-bold uppercase tracking-wider mb-2">
+                  Pending Admin Verification
                 </span>
 
                 <h3 className="text-2xl sm:text-4xl font-extrabold text-white mb-3">
-                  Matchday Confirmed!
+                  Booking Submitted!
                 </h3>
-                <p className="text-slate-300 max-w-lg mx-auto text-sm sm:text-base mb-8">
-                  Your reservation for <strong className="text-emerald-400">{confirmedBooking.sport}</strong> on <strong className="text-white">{confirmedBooking.date}</strong> at <strong className="text-amber-400">{confirmedBooking.timeSlot}</strong> has been secured.
+                <p className="text-emerald-300 font-semibold max-w-xl mx-auto text-sm sm:text-base mb-3">
+                  Booking submitted! Your slot will be confirmed once the admin verifies your Transaction ID.
+                </p>
+                <p className="text-slate-400 max-w-lg mx-auto text-xs sm:text-sm mb-8">
+                  Requested slot: <strong className="text-emerald-400">{confirmedBooking.sport}</strong> on <strong className="text-white">{confirmedBooking.date}</strong> at <strong className="text-amber-400">{confirmedBooking.timeSlot}</strong>.
                 </p>
 
                 {/* Receipt Card */}
@@ -194,6 +321,12 @@ export default function BookingSection() {
                   <div className="flex justify-between items-center pb-3 border-b border-white/10">
                     <span className="text-slate-400">Booking Reference</span>
                     <span className="font-mono font-bold text-amber-400">{confirmedBooking.id}</span>
+                  </div>
+                  <div className="flex justify-between items-center">
+                    <span className="text-slate-400">Status</span>
+                    <span className="px-2.5 py-0.5 rounded-full bg-amber-500/20 border border-amber-500/30 text-amber-300 text-xs font-bold uppercase">
+                      {confirmedBooking.status}
+                    </span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400">Customer Name</span>
@@ -208,36 +341,39 @@ export default function BookingSection() {
                     <span className="text-emerald-400 font-semibold">{confirmedBooking.sport}</span>
                   </div>
                   <div className="flex justify-between items-center">
-                    <span className="text-slate-400">Advance Paid</span>
+                    <span className="text-slate-400">Payment Method</span>
                     <span className="text-base font-bold text-emerald-400">
-                      ${confirmedBooking.advanceAmount} ({confirmedBooking.paymentMethod})
+                      {confirmedBooking.paymentMethod} ({formatPriceForSport(confirmedBooking.sport, confirmedBooking.advanceAmount)})
                     </span>
                   </div>
                   <div className="flex justify-between items-center">
                     <span className="text-slate-400">Due Balance at Venue</span>
                     <span className="text-base font-bold text-slate-300">
-                      ${(confirmedBooking.totalPrice || 0) - (confirmedBooking.advanceAmount || 0)}
+                      {formatPriceForSport(
+                        confirmedBooking.sport,
+                        Math.max(0, (confirmedBooking.totalPrice || 0) - (confirmedBooking.advanceAmount || 0))
+                      )}
                     </span>
                   </div>
                   <div className="flex justify-between items-center pt-2 border-t border-white/10 text-xs">
-                    <span className="text-slate-400">Transaction ID</span>
-                    <span className="font-mono text-slate-400">{confirmedBooking.transactionId}</span>
+                    <span className="text-slate-400">Transaction ID (TrxID)</span>
+                    <span className="font-mono font-bold text-amber-300">{confirmedBooking.transactionId}</span>
                   </div>
                 </div>
 
                 <div className="flex flex-col sm:flex-row items-center justify-center gap-4">
+                  <a
+                    href={`/track?q=${encodeURIComponent(confirmedBooking.transactionId)}`}
+                    className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm shadow-lg shadow-emerald-500/25 transition-all cursor-pointer"
+                  >
+                    Track Booking Status →
+                  </a>
                   <button
                     onClick={handleResetForm}
-                    className="w-full sm:w-auto px-8 py-3.5 rounded-xl bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-500 hover:to-teal-500 text-white font-bold text-sm shadow-lg shadow-emerald-500/25 transition-all cursor-pointer"
+                    className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 hover:text-white font-semibold text-sm transition-all cursor-pointer"
                   >
                     Book Another Game Slot
                   </button>
-                  <a
-                    href="/admin"
-                    className="w-full sm:w-auto px-6 py-3.5 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-700 text-slate-200 hover:text-white font-semibold text-sm transition-all"
-                  >
-                    View in Admin Dashboard →
-                  </a>
                 </div>
               </motion.div>
             ) : (
@@ -252,9 +388,39 @@ export default function BookingSection() {
                         <span>1. Choose Sport Arena</span>
                         <span className="text-xs text-emerald-400 font-normal">FIFA & BWF Certified</span>
                       </label>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                         {FACILITIES.map((fac) => {
-                          const isSelected = sport === fac.name;
+                          const isComingSoon = Boolean(fac.comingSoon);
+                          const isSelected = !isComingSoon && sport === fac.name;
+                          const sharedLabel = getSharedPitchLabel(fac.name);
+
+                          if (isComingSoon) {
+                            return (
+                              <button
+                                type="button"
+                                key={fac.id}
+                                disabled
+                                title={`${fac.name} — Coming Soon`}
+                                className="p-3.5 rounded-2xl border border-amber-500/25 bg-slate-900/60 text-left flex flex-col justify-between opacity-65 cursor-not-allowed"
+                              >
+                                <div className="flex items-center justify-between mb-2">
+                                  <div className="p-2 rounded-xl bg-white/5 text-slate-400">
+                                    {getSportIcon(fac.name)}
+                                  </div>
+                                  <Lock className="w-4 h-4 text-amber-400 shrink-0" />
+                                </div>
+                                <div>
+                                  <span className="block text-xs font-bold text-slate-300 leading-snug">
+                                    {fac.name}
+                                  </span>
+                                  <span className="inline-flex items-center gap-1 text-[10px] font-extrabold uppercase tracking-wider text-amber-300 mt-1">
+                                    Coming Soon
+                                  </span>
+                                </div>
+                              </button>
+                            );
+                          }
+
                           return (
                             <button
                               type="button"
@@ -263,7 +429,7 @@ export default function BookingSection() {
                                 setSport(fac.name);
                                 setSelectedSportForBooking(fac.name);
                               }}
-                              className={`p-4 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between ${
+                              className={`p-3.5 rounded-2xl border text-left transition-all duration-200 flex flex-col justify-between cursor-pointer ${
                                 isSelected
                                   ? 'bg-emerald-950/80 border-emerald-400 shadow-xl shadow-emerald-500/20 ring-2 ring-emerald-400'
                                   : 'bg-arena-card/60 border-white/10 hover:border-white/20 hover:bg-white/[0.04]'
@@ -282,12 +448,22 @@ export default function BookingSection() {
                                 {isSelected && <Check className="w-4 h-4 text-emerald-400" />}
                               </div>
                               <div>
-                                <span className="block text-xs sm:text-sm font-bold text-white leading-snug">
+                                <span className="block text-xs font-bold text-white leading-snug">
                                   {fac.name}
                                 </span>
-                                <span className="text-[11px] text-amber-400 font-semibold">
-                                  ${fac.pricePerHour}/hr
+                                <span className="block text-[11px] text-amber-400 font-semibold mt-0.5">
+                                  {fac.name === 'Football Turf' ||
+                                  fac.name === 'Long Pitch Cricket' ||
+                                  fac.name === 'Short Pitch Cricket' ||
+                                  fac.name === 'Badminton Court'
+                                    ? `From ৳${fac.pricePerHour.toLocaleString('en-US')}/hr`
+                                    : `৳${fac.pricePerHour.toLocaleString('en-US')}/hr`}
                                 </span>
+                                {sharedLabel && (
+                                  <span className="block text-[9px] text-slate-400 mt-0.5 truncate">
+                                    {sharedLabel}
+                                  </span>
+                                )}
                               </div>
                             </button>
                           );
@@ -317,39 +493,97 @@ export default function BookingSection() {
                         <label className="text-xs sm:text-sm font-bold text-slate-200 uppercase tracking-wider">
                           3. Pick Available Time Slot
                         </label>
-                        <div className="flex items-center gap-3 text-xs">
+                        <div className="flex flex-wrap items-center gap-3 text-xs">
                           <span className="flex items-center gap-1 text-emerald-400">
                             <span className="w-2 h-2 rounded-full bg-emerald-500" /> Available
+                          </span>
+                          <span className="flex items-center gap-1 text-amber-400">
+                            <span className="w-2 h-2 rounded-full bg-amber-500/80" /> Pending
                           </span>
                           <span className="flex items-center gap-1 text-slate-500">
                             <span className="w-2 h-2 rounded-full bg-rose-500/80" /> Booked
                           </span>
+                          <span className="flex items-center gap-1 text-slate-500">
+                            <span className="w-2 h-2 rounded-full bg-slate-600" /> Passed
+                          </span>
                         </div>
                       </div>
 
-                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-64 overflow-y-auto pr-1">
-                        {TIME_SLOTS.map((slot) => {
-                          const isBooked = isSlotBooked(date, sport, slot.time);
+                      <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 max-h-80 overflow-y-auto pr-1">
+                        {availableSlots.map((slot) => {
+                          const lockInfo = getSlotLock(slot.time);
+                          const isPassed = isSlotInPast(date, slot.time, new Date(nowTick));
                           const isSelected = timeSlot === slot.time;
+                          const slotPrice = getSlotPrice(sport, slot.time);
 
-                          if (isBooked) {
+                          if (isPassed) {
                             return (
                               <button
                                 type="button"
                                 key={slot.id}
                                 disabled
-                                className="p-3 rounded-xl border border-rose-900/40 bg-rose-950/20 text-slate-500 text-left text-xs opacity-50 cursor-not-allowed flex items-center justify-between"
-                                title="This slot is already reserved"
+                                className="p-3 rounded-xl border border-white/5 bg-slate-900/40 text-slate-500 text-left text-xs opacity-50 cursor-not-allowed flex items-center justify-between gap-2"
+                                title="This time slot has already passed (Bangladesh Time)"
                               >
-                                <div className="flex flex-col">
-                                  <span className="font-semibold text-slate-400 line-through">
+                                <div className="flex flex-col min-w-0">
+                                  <span className="font-semibold text-slate-500 line-through truncate">
                                     {slot.time}
                                   </span>
-                                  <span className="text-[10px] text-rose-400 font-bold mt-0.5">
-                                    🔒 Booked
+                                  <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider mt-0.5 truncate">
+                                    Passed
                                   </span>
                                 </div>
-                                <Lock className="w-3.5 h-3.5 text-rose-400 shrink-0" />
+                                <Clock className="w-3.5 h-3.5 text-slate-600 shrink-0" />
+                              </button>
+                            );
+                          }
+
+                          if (lockInfo) {
+                            const isPendingLock = lockInfo.status === 'pending';
+                            const isCrossSportConflict =
+                              getPitchGroupKey(lockInfo.sport) === getPitchGroupKey(sport) &&
+                              lockInfo.sport.toLowerCase() !== sport.toLowerCase();
+
+                            return (
+                              <button
+                                type="button"
+                                key={slot.id}
+                                disabled
+                                className={`p-3 rounded-xl border text-left text-xs opacity-65 cursor-not-allowed flex items-center justify-between gap-2 ${
+                                  isPendingLock
+                                    ? 'border-amber-700/40 bg-amber-950/25 text-slate-400'
+                                    : 'border-rose-900/40 bg-rose-950/20 text-slate-500'
+                                }`}
+                                title={
+                                  isPendingLock
+                                    ? `This pitch has a pending booking (${lockInfo.sport}) awaiting admin approval`
+                                    : `This pitch is already booked for ${lockInfo.sport} at this time slot`
+                                }
+                              >
+                                <div className="flex flex-col min-w-0">
+                                  <span className="font-semibold text-slate-400 line-through truncate">
+                                    {slot.time}
+                                  </span>
+                                  <span
+                                    className={`text-[10px] font-bold mt-0.5 truncate ${
+                                      isPendingLock ? 'text-amber-300' : 'text-rose-400'
+                                    }`}
+                                  >
+                                    🔒{' '}
+                                    {isPendingLock
+                                      ? isCrossSportConflict
+                                        ? `Pending (${lockInfo.sport})`
+                                        : 'Pending / Locked'
+                                      : isCrossSportConflict
+                                      ? `Booked (${lockInfo.sport})`
+                                      : 'Booked'}
+                                  </span>
+                                </div>
+                                <Lock
+                                  className={`w-3.5 h-3.5 shrink-0 ${
+                                    isPendingLock ? 'text-amber-400' : 'text-rose-400'
+                                  }`}
+                                />
                               </button>
                             );
                           }
@@ -359,17 +593,22 @@ export default function BookingSection() {
                               type="button"
                               key={slot.id}
                               onClick={() => setTimeSlot(slot.time)}
-                              className={`p-3 rounded-xl border text-left text-xs transition-all flex items-center justify-between cursor-pointer ${
+                              className={`p-3 rounded-xl border text-left text-xs transition-all flex items-center justify-between gap-2 cursor-pointer ${
                                 isSelected
                                   ? 'bg-emerald-950/90 border-emerald-400 text-white font-bold ring-2 ring-emerald-400 shadow-md'
                                   : 'bg-arena-card/60 border-white/10 text-slate-300 hover:border-emerald-500/40 hover:bg-white/5'
                               }`}
                             >
-                              <div className="flex flex-col">
-                                <span className="font-semibold text-white">{slot.time}</span>
-                                <span className="text-[10px] text-emerald-400 mt-0.5 font-medium">
-                                  {slot.category} {slot.peak ? '• Peak' : '• Avail'}
-                                </span>
+                              <div className="flex flex-col min-w-0">
+                                <span className="font-semibold text-white truncate">{slot.time}</span>
+                                <div className="flex items-center gap-1.5 mt-0.5">
+                                  <span className="text-[11px] font-extrabold text-amber-400">
+                                    {formatPriceForSport(sport, slotPrice)}
+                                  </span>
+                                  <span className="text-[10px] text-emerald-400/90 font-medium truncate">
+                                    • {slot.category}
+                                  </span>
+                                </div>
                               </div>
                               {isSelected ? (
                                 <CheckCircle2 className="w-4 h-4 text-emerald-400 shrink-0" />
@@ -398,7 +637,7 @@ export default function BookingSection() {
                               type="text"
                               value={name}
                               onChange={(e) => setName(e.target.value)}
-                              placeholder="e.g. Lionel Messi"
+                              placeholder=""
                               required
                               className="w-full pl-10 pr-4 py-3 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500 placeholder:text-slate-500"
                             />
@@ -415,7 +654,7 @@ export default function BookingSection() {
                               type="tel"
                               value={phone}
                               onChange={(e) => setPhone(e.target.value)}
-                              placeholder="e.g. +1 (555) 019-2834"
+                              placeholder=""
                               required
                               className="w-full pl-10 pr-4 py-3 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500 placeholder:text-slate-500"
                             />
@@ -434,7 +673,7 @@ export default function BookingSection() {
                               type="email"
                               value={email}
                               onChange={(e) => setEmail(e.target.value)}
-                              placeholder="player@email.com"
+                              placeholder=""
                               className="w-full pl-10 pr-4 py-2.5 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500 placeholder:text-slate-500"
                             />
                           </div>
@@ -448,7 +687,7 @@ export default function BookingSection() {
                             type="text"
                             value={notes}
                             onChange={(e) => setNotes(e.target.value)}
-                            placeholder="e.g. Bibs, extra balls, bowling machine"
+                            placeholder=""
                             className="w-full px-4 py-2.5 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500 placeholder:text-slate-500"
                           />
                         </div>
@@ -470,7 +709,7 @@ export default function BookingSection() {
                     >
                       <CreditCard className="w-5 h-5" />
                       <span>
-                        Proceed to 50% Advance Checkout (${advanceAmount} to Lock Slot)
+                        Proceed to Payment ({formatPriceForSport(sport, advanceAmount)} via bKash / Nagad / Rocket)
                       </span>
                       <ArrowRight className="w-5 h-5" />
                     </button>
@@ -521,7 +760,9 @@ export default function BookingSection() {
 
                       <div className="flex justify-between py-2 border-b border-white/5">
                         <span className="text-slate-400">Total Slot Rate</span>
-                        <span className="font-bold text-amber-400">${totalPrice}</span>
+                        <span className="font-bold text-amber-400">
+                          {formatPriceForSport(sport, totalPrice)}
+                        </span>
                       </div>
                     </div>
 
@@ -529,11 +770,15 @@ export default function BookingSection() {
                     <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/60 to-slate-900 border border-emerald-500/40 space-y-2">
                       <div className="flex justify-between items-center text-xs">
                         <span className="text-emerald-300 font-semibold">Pay Now (50% Advance):</span>
-                        <span className="text-lg font-black text-emerald-400">${advanceAmount}</span>
+                        <span className="text-lg font-black text-emerald-400">
+                          {formatPriceForSport(sport, advanceAmount)}
+                        </span>
                       </div>
                       <div className="flex justify-between items-center text-xs text-slate-400 pt-1 border-t border-white/10">
                         <span>Due at Venue on Matchday:</span>
-                        <span className="font-semibold text-slate-200">${totalPrice - advanceAmount}</span>
+                        <span className="font-semibold text-slate-200">
+                          {formatPriceForSport(sport, totalPrice - advanceAmount)}
+                        </span>
                       </div>
                     </div>
 

@@ -21,7 +21,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       success: true,
-      message: 'MongoDB successfully seeded with initial PlayGrid data!',
+      message: 'MongoDB successfully seeded with initial Super Clasico Arena data!',
       bookingsCount: insertedBookings.length,
       facilitiesCount: insertedFacilities.length,
     });
