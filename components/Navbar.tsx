@@ -76,11 +76,11 @@ export default function Navbar() {
       >
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex items-center justify-between gap-4 lg:gap-6">
           {/* Logo & Brand Name */}
-          <Link href="/" className="flex items-center gap-6 md:gap-8 group shrink-0">
+          <Link href="/" className="flex items-center gap-4 md:gap-5 group shrink-0">
             <img
-              src="/logo.png"
+              src="/logo1.png"
               alt="Super Clasico Arena"
-              className="h-20 md:h-24 w-auto object-contain -my-4 scale-125 origin-left shrink-0 transition-transform duration-300"
+              className="h-14 sm:h-16 md:h-20 w-auto object-contain -my-3 scale-110 origin-left shrink-0 transition-transform duration-300"
             />
             <div className="flex flex-col shrink-0">
               <span className="text-base sm:text-lg font-black tracking-wider uppercase whitespace-nowrap bg-gradient-to-r from-white via-slate-100 to-emerald-400 bg-clip-text text-transparent">

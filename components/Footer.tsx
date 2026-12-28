@@ -128,9 +128,9 @@ export default function Footer() {
           <div className="lg:col-span-2 space-y-4">
             <Link href="/" className="flex items-center gap-4 group">
               <img
-                src="/logo.png"
+                src="/logo1.png"
                 alt="Super Clasico Arena"
-                className="h-24 w-auto object-contain shrink-0"
+                className="h-20 sm:h-24 w-auto object-contain shrink-0"
               />
               <div className="flex flex-col shrink-0">
                 <span className="text-xl font-black tracking-wider uppercase whitespace-nowrap bg-gradient-to-r from-white via-slate-100 to-emerald-400 bg-clip-text text-transparent">
