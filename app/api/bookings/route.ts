@@ -5,7 +5,6 @@ import { sendBookingNotification } from '@/lib/notify';
 import Booking from '@/models/Booking';
 import {
   FACILITIES,
-  INITIAL_BOOKINGS,
   getSlotPrice,
   getPitchGroupKey,
   isSlotInPast,
@@ -46,16 +45,6 @@ function normalizeTimeSlot(slot: string): string {
 export async function GET(req: NextRequest) {
   try {
     await connectDB();
-
-    // Auto-seed initial bookings if collection is completely empty
-    const count = await Booking.countDocuments();
-    if (count === 0) {
-      try {
-        await Booking.insertMany(INITIAL_BOOKINGS);
-      } catch (seedErr) {
-        console.warn('Initial seeding note:', seedErr);
-      }
-    }
 
     const { searchParams } = new URL(req.url);
     const date = searchParams.get('date');

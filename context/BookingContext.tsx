@@ -10,7 +10,6 @@ import {
   SportType,
 } from '@/lib/types';
 import {
-  INITIAL_BOOKINGS,
   getSlotPrice,
   getPitchGroupKey,
   isActiveBookingStatus,
@@ -62,15 +61,13 @@ interface BookingContextType {
 
 const BookingContext = createContext<BookingContextType | undefined>(undefined);
 
-const LOCAL_STORAGE_KEY = 'super_clasico_bookings_v4';
-
 export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ children }) => {
-  const [bookings, setBookings] = useState<Booking[]>(INITIAL_BOOKINGS);
+  const [bookings, setBookings] = useState<Booking[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
   const [selectedSportForBooking, setSelectedSportForBooking] = useState<SportType | null>(null);
 
-  // Load from API & fallback to LocalStorage
+  // Load live bookings strictly from MongoDB API (no mock or localStorage fallback)
   const fetchBookings = useCallback(async () => {
     try {
       setIsLoading(true);
@@ -80,49 +77,29 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         const data = await res.json();
         if (data.success && Array.isArray(data.bookings)) {
           setBookings(data.bookings);
-          if (typeof window !== 'undefined') {
-            localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(data.bookings));
-          }
           return;
         }
       }
-      if (typeof window !== 'undefined') {
-        const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (saved) {
-          try {
-            setBookings(JSON.parse(saved));
-          } catch (e) {
-            console.error(e);
-          }
-        }
-      }
+      setError('Failed to load bookings from server.');
     } catch (err) {
-      console.warn('API fetch failed, using local storage:', err);
-      if (typeof window !== 'undefined') {
-        const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-        if (saved) {
-          try {
-            setBookings(JSON.parse(saved));
-          } catch (e) {
-            console.error(e);
-          }
-        }
-      }
+      console.error('Failed to fetch bookings from API:', err);
+      setError('Unable to reach booking server.');
     } finally {
       setIsLoading(false);
     }
   }, []);
 
   useEffect(() => {
+    // Clear any legacy localStorage booking cache if present from older builds
+    if (typeof window !== 'undefined') {
+      try {
+        window.localStorage.removeItem('super_clasico_bookings_v4');
+      } catch {
+        // ignore storage access errors
+      }
+    }
     fetchBookings();
   }, [fetchBookings]);
-
-  // Sync to local storage
-  useEffect(() => {
-    if (typeof window !== 'undefined' && bookings.length > 0) {
-      localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(bookings));
-    }
-  }, [bookings]);
 
   // Shared-pitch aware lock checker: BOTH 'pending' AND 'approved' bookings in the same pitchGroupKey lock a slot
   const getSlotLockInfo = useCallback(
@@ -279,39 +256,10 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       };
     } catch (err: any) {
       console.error('Error adding booking:', err);
-      // Network fallback local save with pending status
-      const total = data.totalPrice || getSlotPrice(data.sport, data.timeSlot);
-      const resolvedPct: PaymentPercentage = isValidPaymentPercentage(data.paymentPercentage)
-        ? data.paymentPercentage
-        : data.paymentStatus === 'Paid in Full (100%)'
-        ? 100
-        : data.paymentStatus === 'Advance Paid (30%)'
-        ? 30
-        : 50;
-      const calc = computePaymentAmounts(total, resolvedPct);
-      const fallbackBooking: Booking = {
-        id: `BK-${Math.floor(1000 + Math.random() * 9000)}`,
-        name: data.name.trim(),
-        phone: data.phone.trim(),
-        email: data.email?.trim(),
-        sport: data.sport,
-        date: data.date,
-        timeSlot: data.timeSlot,
-        durationHours: data.durationHours || 1,
-        totalPrice: calc.totalPrice,
-        advanceAmount: calc.paidAmount,
-        paymentPercentage: calc.paymentPercentage,
-        paidAmount: calc.paidAmount,
-        dueAmount: calc.dueAmount,
-        paymentStatus: calc.paymentStatus,
-        paymentMethod: data.paymentMethod,
-        transactionId: data.transactionId.trim(),
-        notes: data.notes,
-        status: data.status || 'pending',
-        createdAt: new Date().toISOString(),
+      return {
+        success: false,
+        error: 'Network error while submitting booking. Please try again.',
       };
-      setBookings((prev) => [fallbackBooking, ...prev]);
-      return { success: true, booking: fallbackBooking };
     }
   };
 

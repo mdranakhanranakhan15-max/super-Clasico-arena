@@ -1,18 +1,18 @@
 import { Booking, BookingStatus, SportType } from './types';
-import { INITIAL_BOOKINGS, getConflictingSports } from './data';
+import { getConflictingSports } from './data';
 
-// In-Memory singleton store
+// In-Memory singleton store (always starts empty; demo seeding disabled)
 declare global {
   // eslint-disable-next-line no-var
   var __SUPER_CLASICO_BOOKINGS__: Booking[] | undefined;
 }
 
 if (!global.__SUPER_CLASICO_BOOKINGS__) {
-  global.__SUPER_CLASICO_BOOKINGS__ = [...INITIAL_BOOKINGS];
+  global.__SUPER_CLASICO_BOOKINGS__ = [];
 }
 
 export function getBookings(): Booking[] {
-  return global.__SUPER_CLASICO_BOOKINGS__ || [...INITIAL_BOOKINGS];
+  return global.__SUPER_CLASICO_BOOKINGS__ || [];
 }
 
 export function getBookingsByDateAndSport(date: string, sport: SportType): Booking[] {
@@ -87,6 +87,6 @@ export function deleteBooking(id: string): boolean {
 }
 
 export function resetBookings(): Booking[] {
-  global.__SUPER_CLASICO_BOOKINGS__ = [...INITIAL_BOOKINGS];
+  global.__SUPER_CLASICO_BOOKINGS__ = [];
   return global.__SUPER_CLASICO_BOOKINGS__;
 }
