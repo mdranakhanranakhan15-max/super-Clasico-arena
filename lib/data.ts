@@ -19,7 +19,7 @@ export const FACILITIES: Facility[] = [
     description:
       'Play on our premium FIFA-grade astro turf engineered for natural ball roll, superior grip, and joint-friendly shock absorption. Open 24 hours with professional night floodlights.',
     pricePerHour: 1150,
-    peakPricePerHour: 2850,
+    peakPricePerHour: 2550,
     image:
       'https://images.unsplash.com/photo-1574629810360-7efbbe195018?auto=format&fit=crop&w=1200&q=80',
     specs: {
@@ -45,7 +45,7 @@ export const FACILITIES: Facility[] = [
     description:
       'Experience exhilarating full-length box cricket on our main turf pitch. Features true bounce astro matting, automated programmable bowling machine, and shadowless stadium LED floodlights open 24 hours.',
     pricePerHour: 1150,
-    peakPricePerHour: 2850,
+    peakPricePerHour: 2550,
     image:
       'https://images.unsplash.com/photo-1540747913346-19e32dc3e97e?auto=format&fit=crop&w=1200&q=80',
     specs: {
@@ -293,29 +293,29 @@ export const FOOTBALL_TURF_TIME_SLOTS: TimeSlotConfig[] = [
   { id: 'ft-14', time: '02:00 PM - 03:00 PM', category: 'Afternoon', peak: false, price: 1850 },
   { id: 'ft-15', time: '03:00 PM - 04:00 PM', category: 'Afternoon', peak: false, price: 1850 },
   { id: 'ft-16', time: '04:00 PM - 05:00 PM', category: 'Afternoon', peak: false, price: 1850 },
-  // 5:00 PM – 1:00 AM: 2850 BDT
-  { id: 'ft-17', time: '05:00 PM - 06:00 PM', category: 'Prime Night', peak: true, price: 2850 },
-  { id: 'ft-18', time: '06:00 PM - 07:00 PM', category: 'Prime Night', peak: true, price: 2850 },
-  { id: 'ft-19', time: '07:00 PM - 08:00 PM', category: 'Prime Night', peak: true, price: 2850 },
-  { id: 'ft-20', time: '08:00 PM - 09:00 PM', category: 'Prime Night', peak: true, price: 2850 },
-  { id: 'ft-21', time: '09:00 PM - 10:00 PM', category: 'Prime Night', peak: true, price: 2850 },
-  { id: 'ft-22', time: '10:00 PM - 11:00 PM', category: 'Prime Night', peak: true, price: 2850 },
-  { id: 'ft-23', time: '11:00 PM - 12:00 AM', category: 'Prime Night', peak: true, price: 2850 },
-  { id: 'ft-00', time: '12:00 AM - 01:00 AM', category: 'Prime Night', peak: true, price: 2850 },
-  // 1:00 AM – 6:00 AM: 2250 BDT
-  { id: 'ft-01', time: '01:00 AM - 02:00 AM', category: 'Midnight', peak: false, price: 2250 },
-  { id: 'ft-02', time: '02:00 AM - 03:00 AM', category: 'Midnight', peak: false, price: 2250 },
-  { id: 'ft-03', time: '03:00 AM - 04:00 AM', category: 'Midnight', peak: false, price: 2250 },
-  { id: 'ft-04', time: '04:00 AM - 05:00 AM', category: 'Midnight', peak: false, price: 2250 },
-  { id: 'ft-05', time: '05:00 AM - 06:00 AM', category: 'Midnight', peak: false, price: 2250 },
+  // 5:00 PM – 1:00 AM: 2550 BDT
+  { id: 'ft-17', time: '05:00 PM - 06:00 PM', category: 'Prime Night', peak: true, price: 2550 },
+  { id: 'ft-18', time: '06:00 PM - 07:00 PM', category: 'Prime Night', peak: true, price: 2550 },
+  { id: 'ft-19', time: '07:00 PM - 08:00 PM', category: 'Prime Night', peak: true, price: 2550 },
+  { id: 'ft-20', time: '08:00 PM - 09:00 PM', category: 'Prime Night', peak: true, price: 2550 },
+  { id: 'ft-21', time: '09:00 PM - 10:00 PM', category: 'Prime Night', peak: true, price: 2550 },
+  { id: 'ft-22', time: '10:00 PM - 11:00 PM', category: 'Prime Night', peak: true, price: 2550 },
+  { id: 'ft-23', time: '11:00 PM - 12:00 AM', category: 'Prime Night', peak: true, price: 2550 },
+  { id: 'ft-00', time: '12:00 AM - 01:00 AM', category: 'Prime Night', peak: true, price: 2550 },
+  // 1:00 AM – 6:00 AM: 2050 BDT
+  { id: 'ft-01', time: '01:00 AM - 02:00 AM', category: 'Midnight', peak: false, price: 2050 },
+  { id: 'ft-02', time: '02:00 AM - 03:00 AM', category: 'Midnight', peak: false, price: 2050 },
+  { id: 'ft-03', time: '03:00 AM - 04:00 AM', category: 'Midnight', peak: false, price: 2050 },
+  { id: 'ft-04', time: '04:00 AM - 05:00 AM', category: 'Midnight', peak: false, price: 2050 },
+  { id: 'ft-05', time: '05:00 AM - 06:00 AM', category: 'Midnight', peak: false, price: 2050 },
 ];
 
 export const FOOTBALL_TURF_RATE_TIERS = [
   { label: '6 AM – 9 AM', price: 1350 },
   { label: '9 AM – 2 PM', price: 1150 },
   { label: '2 PM – 5 PM', price: 1850 },
-  { label: '5 PM – 1 AM', price: 2850 },
-  { label: '1 AM – 6 AM', price: 2250 },
+  { label: '5 PM – 1 AM', price: 2550 },
+  { label: '1 AM – 6 AM', price: 2050 },
 ] as const;
 
 // 24-hour consecutive 1-hour slots with dynamic BDT pricing for Short Pitch Cricket
@@ -697,8 +697,11 @@ export const INITIAL_BOOKINGS: Booking[] = [
     date: getFormattedDate(0), // Today
     timeSlot: '07:00 PM - 08:00 PM',
     durationHours: 1,
-    totalPrice: 2850,
-    advanceAmount: 1425,
+    totalPrice: 2550,
+    advanceAmount: 1275,
+    paymentPercentage: 50,
+    paidAmount: 1275,
+    dueAmount: 1275,
     paymentStatus: 'Advance Paid (50%)',
     paymentMethod: 'bKash',
     transactionId: 'BKS98241XZ',
@@ -715,8 +718,11 @@ export const INITIAL_BOOKINGS: Booking[] = [
     date: getFormattedDate(0), // Today
     timeSlot: '08:00 PM - 09:00 PM',
     durationHours: 1,
-    totalPrice: 2850,
-    advanceAmount: 1425,
+    totalPrice: 2550,
+    advanceAmount: 1275,
+    paymentPercentage: 50,
+    paidAmount: 1275,
+    dueAmount: 1275,
     paymentStatus: 'Advance Paid (50%)',
     paymentMethod: 'Nagad',
     transactionId: 'NGD3N9XK2L',
@@ -769,8 +775,11 @@ export const INITIAL_BOOKINGS: Booking[] = [
     date: getFormattedDate(2), // +2 days
     timeSlot: '08:00 PM - 09:00 PM',
     durationHours: 1,
-    totalPrice: 2850,
-    advanceAmount: 1425,
+    totalPrice: 2550,
+    advanceAmount: 1275,
+    paymentPercentage: 50,
+    paidAmount: 1275,
+    dueAmount: 1275,
     paymentStatus: 'Advance Paid (50%)',
     paymentMethod: 'Nagad',
     transactionId: 'NGD998124P',

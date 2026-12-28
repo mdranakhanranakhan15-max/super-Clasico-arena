@@ -342,7 +342,7 @@ export default function FacilitiesSection() {
                           <span className="text-xs text-slate-400 block font-medium">
                             {facility.name === 'Football Turf' ||
                             facility.name === 'Long Pitch Cricket'
-                              ? `24h Slots • Peak: ৳${(facility.peakPricePerHour || 2850).toLocaleString('en-US')}/hr`
+                              ? `24h Slots • Peak: ৳${(facility.peakPricePerHour || 2550).toLocaleString('en-US')}/hr`
                               : facility.name === 'Short Pitch Cricket'
                               ? `24h Slots • Night: ৳${(facility.peakPricePerHour || 1350).toLocaleString('en-US')}/hr`
                               : facility.name === 'Badminton Court'
