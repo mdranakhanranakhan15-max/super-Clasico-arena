@@ -653,7 +653,7 @@ export default function BookingSection() {
 
                         <div>
                           <label className="block text-xs font-medium text-slate-300 mb-1.5">
-                            Contact Phone Number <span className="text-emerald-400">*</span>
+                            WhatsApp / Phone Number <span className="text-emerald-400">*</span>
                           </label>
                           <div className="relative">
                             <Phone className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
@@ -661,11 +661,14 @@ export default function BookingSection() {
                               type="tel"
                               value={phone}
                               onChange={(e) => setPhone(e.target.value)}
-                              placeholder=""
+                              placeholder="01XXXXXXXXX (Active WhatsApp Number)"
                               required
                               className="w-full pl-10 pr-4 py-3 rounded-xl glass-input text-white text-sm focus:outline-none focus:border-emerald-500 placeholder:text-slate-500"
                             />
                           </div>
+                          <p className="text-[11px] text-emerald-400/90 mt-1.5">
+                            Must be an active WhatsApp number for booking confirmation &amp; updates.
+                          </p>
                         </div>
                       </div>
 
