@@ -1,5 +1,11 @@
 import mongoose, { Schema, Document, Model } from 'mongoose';
-import { BookingStatus, PaymentMethod, PaymentStatus, SportType } from '@/lib/types';
+import {
+  BookingStatus,
+  PaymentMethod,
+  PaymentPercentage,
+  PaymentStatus,
+  SportType,
+} from '@/lib/types';
 
 export interface IBookingDocument extends Document {
   id: string;
@@ -12,6 +18,9 @@ export interface IBookingDocument extends Document {
   durationHours: number;
   totalPrice: number;
   advanceAmount: number;
+  paymentPercentage?: PaymentPercentage;
+  paidAmount?: number;
+  dueAmount?: number;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
   transactionId: string;
@@ -75,9 +84,27 @@ const BookingSchema = new Schema<IBookingDocument>(
       required: [true, 'Advance payment amount is required'],
       min: 0,
     },
+    paymentPercentage: {
+      type: Number,
+      enum: [30, 50, 100],
+      default: 50,
+    },
+    paidAmount: {
+      type: Number,
+      min: 0,
+    },
+    dueAmount: {
+      type: Number,
+      min: 0,
+    },
     paymentStatus: {
       type: String,
-      enum: ['Advance Paid (50%)', 'Paid in Full (100%)', 'Pay at Venue (Pending)'],
+      enum: [
+        'Advance Paid (30%)',
+        'Advance Paid (50%)',
+        'Paid in Full (100%)',
+        'Pay at Venue (Pending)',
+      ],
       default: 'Advance Paid (50%)',
     },
     paymentMethod: {
@@ -129,12 +156,17 @@ const existingSportPath = existingBookingModel?.schema?.path('sport') as
 const existingPaymentPath = existingBookingModel?.schema?.path('paymentMethod') as
   | { enumValues?: string[] }
   | undefined;
-const hasPackageOptionPath = Boolean(existingBookingModel?.schema?.path('packageOption'));
+const existingPaymentStatusPath = existingBookingModel?.schema?.path('paymentStatus') as
+  | { enumValues?: string[] }
+  | undefined;
+const hasPaymentPercentagePath = Boolean(existingBookingModel?.schema?.path('paymentPercentage'));
 if (
   existingBookingModel &&
   ((existingSportPath?.enumValues && existingSportPath.enumValues.length > 0) ||
     (existingPaymentPath?.enumValues && !existingPaymentPath.enumValues.includes('Cash')) ||
-    !hasPackageOptionPath)
+    (existingPaymentStatusPath?.enumValues &&
+      !existingPaymentStatusPath.enumValues.includes('Advance Paid (30%)')) ||
+    !hasPaymentPercentagePath)
 ) {
   mongoose.deleteModel('Booking');
 }

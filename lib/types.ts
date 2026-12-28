@@ -9,7 +9,13 @@ export type PitchGroup = 'main-turf' | 'court-turf' | 'pool';
 
 export type BookingStatus = 'pending' | 'approved' | 'rejected';
 
-export type PaymentStatus = 'Advance Paid (50%)' | 'Paid in Full (100%)' | 'Pay at Venue (Pending)';
+export type PaymentStatus =
+  | 'Advance Paid (30%)'
+  | 'Advance Paid (50%)'
+  | 'Paid in Full (100%)'
+  | 'Pay at Venue (Pending)';
+
+export type PaymentPercentage = 30 | 50 | 100;
 
 export type PaymentMethod = 'bKash' | 'Nagad' | 'Rocket' | 'Cash';
 
@@ -24,6 +30,9 @@ export interface Booking {
   durationHours: number;
   totalPrice: number;
   advanceAmount: number;
+  paymentPercentage?: PaymentPercentage;
+  paidAmount?: number;
+  dueAmount?: number;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
   transactionId: string;

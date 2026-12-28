@@ -1,13 +1,22 @@
 'use client';
 
 import React, { createContext, useContext, useState, useEffect, useCallback } from 'react';
-import { Booking, BookingStatus, PaymentMethod, PaymentStatus, SportType } from '@/lib/types';
+import {
+  Booking,
+  BookingStatus,
+  PaymentMethod,
+  PaymentPercentage,
+  PaymentStatus,
+  SportType,
+} from '@/lib/types';
 import {
   INITIAL_BOOKINGS,
   getSlotPrice,
   getPitchGroupKey,
   isActiveBookingStatus,
   isSlotInPast,
+  computePaymentAmounts,
+  isValidPaymentPercentage,
 } from '@/lib/data';
 
 export interface SlotLockInfo {
@@ -29,6 +38,9 @@ interface BookingContextType {
     durationHours?: number;
     totalPrice?: number;
     advanceAmount?: number;
+    paymentPercentage?: PaymentPercentage;
+    paidAmount?: number;
+    dueAmount?: number;
     paymentStatus?: PaymentStatus;
     paymentMethod: PaymentMethod;
     transactionId: string;
@@ -186,6 +198,9 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
     durationHours?: number;
     totalPrice?: number;
     advanceAmount?: number;
+    paymentPercentage?: PaymentPercentage;
+    paidAmount?: number;
+    dueAmount?: number;
     paymentStatus?: PaymentStatus;
     paymentMethod: PaymentMethod;
     transactionId: string;
@@ -220,7 +235,14 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
 
     try {
       const total = data.totalPrice || getSlotPrice(data.sport, data.timeSlot);
-      const advance = data.advanceAmount !== undefined ? data.advanceAmount : Math.round(total * 0.5);
+      const resolvedPct: PaymentPercentage = isValidPaymentPercentage(data.paymentPercentage)
+        ? data.paymentPercentage
+        : data.paymentStatus === 'Paid in Full (100%)'
+        ? 100
+        : data.paymentStatus === 'Advance Paid (30%)'
+        ? 30
+        : 50;
+      const calc = computePaymentAmounts(total, resolvedPct);
       const bookingStatus: BookingStatus = data.status || 'pending';
 
       const res = await fetch('/api/bookings', {
@@ -229,9 +251,12 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         body: JSON.stringify({
           ...data,
           transactionId: (data.transactionId || '').trim(),
-          advanceAmount: advance,
-          totalPrice: total,
-          paymentStatus: data.paymentStatus || 'Advance Paid (50%)',
+          totalPrice: calc.totalPrice,
+          advanceAmount: calc.paidAmount,
+          paymentPercentage: calc.paymentPercentage,
+          paidAmount: calc.paidAmount,
+          dueAmount: calc.dueAmount,
+          paymentStatus: calc.paymentStatus,
           status: bookingStatus,
           isManualBooking: Boolean(data.isManualBooking),
         }),
@@ -256,7 +281,14 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
       console.error('Error adding booking:', err);
       // Network fallback local save with pending status
       const total = data.totalPrice || getSlotPrice(data.sport, data.timeSlot);
-      const advance = data.advanceAmount !== undefined ? data.advanceAmount : Math.round(total * 0.5);
+      const resolvedPct: PaymentPercentage = isValidPaymentPercentage(data.paymentPercentage)
+        ? data.paymentPercentage
+        : data.paymentStatus === 'Paid in Full (100%)'
+        ? 100
+        : data.paymentStatus === 'Advance Paid (30%)'
+        ? 30
+        : 50;
+      const calc = computePaymentAmounts(total, resolvedPct);
       const fallbackBooking: Booking = {
         id: `BK-${Math.floor(1000 + Math.random() * 9000)}`,
         name: data.name.trim(),
@@ -266,9 +298,12 @@ export const BookingProvider: React.FC<{ children: React.ReactNode }> = ({ child
         date: data.date,
         timeSlot: data.timeSlot,
         durationHours: data.durationHours || 1,
-        totalPrice: total,
-        advanceAmount: advance,
-        paymentStatus: data.paymentStatus || 'Advance Paid (50%)',
+        totalPrice: calc.totalPrice,
+        advanceAmount: calc.paidAmount,
+        paymentPercentage: calc.paymentPercentage,
+        paidAmount: calc.paidAmount,
+        dueAmount: calc.dueAmount,
+        paymentStatus: calc.paymentStatus,
         paymentMethod: data.paymentMethod,
         transactionId: data.transactionId.trim(),
         notes: data.notes,

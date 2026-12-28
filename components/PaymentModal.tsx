@@ -19,8 +19,13 @@ import {
   Zap,
   Waves,
 } from 'lucide-react';
-import { Booking, PaymentMethod, PaymentStatus, SportType } from '@/lib/types';
-import { getSlotPrice } from '@/lib/data';
+import {
+  Booking,
+  PaymentMethod,
+  PaymentPercentage,
+  SportType,
+} from '@/lib/types';
+import { getSlotPrice, computePaymentAmounts } from '@/lib/data';
 import { useBookings } from '@/context/BookingContext';
 import BookingVoucher from './BookingVoucher';
 
@@ -37,6 +42,7 @@ interface PaymentModalProps {
     date: string;
     timeSlot: string;
     totalPrice: number;
+    paymentPercentage?: PaymentPercentage;
     notes?: string;
   };
   onSuccess: (booking: Booking) => void;
@@ -50,8 +56,10 @@ export default function PaymentModal({
 }: PaymentModalProps) {
   const { addBooking } = useBookings();
 
-  // Payment Options
-  const [paymentType, setPaymentType] = useState<'advance' | 'full'>('advance');
+  // Payment Options: 30% Advance, 50% Advance, or 100% Full Payment
+  const [paymentPercentage, setPaymentPercentage] = useState<PaymentPercentage>(
+    bookingData.paymentPercentage || 100
+  );
   const [selectedMethod, setSelectedMethod] = useState<PaymentMethod>('bKash');
   const [transactionId, setTransactionId] = useState<string>('');
   const [copiedNumber, setCopiedNumber] = useState<boolean>(false);
@@ -61,13 +69,39 @@ export default function PaymentModal({
   const [submittedBooking, setSubmittedBooking] = useState<Booking | null>(null);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
 
-  const totalPrice =
+  const rawTotalPrice =
     bookingData.totalPrice || getSlotPrice(bookingData.sport, bookingData.timeSlot);
-  const advanceAmount = paymentType === 'advance' ? Math.round(totalPrice * 0.5) : totalPrice;
+  const {
+    totalPrice,
+    paidAmount: payableNow,
+    dueAmount: remainingDue,
+    paymentStatus,
+  } = computePaymentAmounts(rawTotalPrice, paymentPercentage);
   const formatPrice = (amount: number) => `৳${amount.toLocaleString('en-US')}`;
 
-  const paymentStatus: PaymentStatus =
-    paymentType === 'advance' ? 'Advance Paid (50%)' : 'Paid in Full (100%)';
+  const paymentOptions: {
+    pct: PaymentPercentage;
+    title: string;
+    badge?: string;
+    subtext: string;
+  }[] = [
+    {
+      pct: 30,
+      title: '30% Advance',
+      subtext: 'Minimum booking lock',
+    },
+    {
+      pct: 50,
+      title: '50% Advance',
+      subtext: 'Half now, half at arena',
+    },
+    {
+      pct: 100,
+      title: '100% Full',
+      badge: 'POPULAR',
+      subtext: 'Zero due on matchday',
+    },
+  ];
 
   const paymentMethods: {
     name: PaymentMethod;
@@ -126,7 +160,10 @@ export default function PaymentModal({
       const res = await addBooking({
         ...bookingData,
         totalPrice,
-        advanceAmount,
+        advanceAmount: payableNow,
+        paymentPercentage,
+        paidAmount: payableNow,
+        dueAmount: remainingDue,
         paymentStatus,
         paymentMethod: selectedMethod,
         transactionId: trimmedTrxId,
@@ -276,53 +313,83 @@ export default function PaymentModal({
             </div>
           </div>
 
-          {/* Payment Plan Choice: Advance (50%) vs Full (100%) */}
-          <div>
-            <label className="block text-xs font-bold uppercase tracking-wider text-slate-300 mb-2">
-              1. Select Payment Amount
+          {/* Payment Plan Choice: 30% Advance / 50% Advance / 100% Full Payment */}
+          <div className="space-y-3">
+            <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+              1. Select Payment Option
             </label>
-            <div className="grid grid-cols-2 gap-3">
-              <button
-                type="button"
-                onClick={() => setPaymentType('advance')}
-                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                  paymentType === 'advance'
-                    ? 'bg-emerald-950/70 border-emerald-400 ring-2 ring-emerald-500/40 text-white'
-                    : 'bg-arena-card/60 border-white/10 text-slate-300 hover:border-white/20'
-                }`}
-              >
-                <div className="flex justify-between items-center mb-1">
-                  <span className="text-xs font-bold text-emerald-400">Pay 50% Advance</span>
-                  <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[10px] font-bold">
-                    RECOMMENDED
-                  </span>
-                </div>
-                <span className="text-lg font-black text-white">{formatPrice(Math.round(totalPrice * 0.5))}</span>
-                <span className="block text-[10px] text-slate-400 mt-0.5">
-                  Remaining {formatPrice(totalPrice - Math.round(totalPrice * 0.5))} due at venue
-                </span>
-              </button>
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+              {paymentOptions.map((opt) => {
+                const isSelected = paymentPercentage === opt.pct;
+                const optCalc = computePaymentAmounts(totalPrice, opt.pct);
+                return (
+                  <button
+                    key={opt.pct}
+                    type="button"
+                    onClick={() => setPaymentPercentage(opt.pct)}
+                    className={`p-3 rounded-2xl border text-left transition-all cursor-pointer ${
+                      isSelected
+                        ? opt.pct === 100
+                          ? 'bg-emerald-950/80 border-emerald-400 ring-2 ring-emerald-500/40 text-white shadow-lg shadow-emerald-500/10'
+                          : opt.pct === 50
+                          ? 'bg-amber-950/60 border-amber-400 ring-2 ring-amber-500/35 text-white'
+                          : 'bg-sky-950/60 border-sky-400 ring-2 ring-sky-500/35 text-white'
+                        : 'bg-arena-card/60 border-white/10 text-slate-300 hover:border-white/25'
+                    }`}
+                  >
+                    <div className="flex items-center justify-between gap-1 mb-1">
+                      <span
+                        className={`text-xs font-extrabold ${
+                          opt.pct === 100
+                            ? 'text-emerald-400'
+                            : opt.pct === 50
+                            ? 'text-amber-300'
+                            : 'text-sky-300'
+                        }`}
+                      >
+                        {opt.title}
+                      </span>
+                      {opt.badge && (
+                        <span className="px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-300 text-[9px] font-bold">
+                          {opt.badge}
+                        </span>
+                      )}
+                    </div>
+                    <span className="text-base sm:text-lg font-black text-white block">
+                      {formatPrice(optCalc.paidAmount)}
+                    </span>
+                    <span className="block text-[10px] text-slate-400 mt-0.5">
+                      {optCalc.dueAmount === 0
+                        ? 'Due at arena: ৳0'
+                        : `Due: ${formatPrice(optCalc.dueAmount)}`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
 
-              <button
-                type="button"
-                onClick={() => setPaymentType('full')}
-                className={`p-3.5 rounded-2xl border text-left transition-all cursor-pointer ${
-                  paymentType === 'full'
-                    ? 'bg-emerald-950/70 border-emerald-400 ring-2 ring-emerald-500/40 text-white'
-                    : 'bg-arena-card/60 border-white/10 text-slate-300 hover:border-white/20'
-                }`}
-              >
-                <div className="flex justify-between items-center mb-1">
-                  <span className="text-xs font-bold text-slate-300">Pay 100% Full</span>
-                  <span className="px-1.5 py-0.5 rounded bg-white/10 text-slate-400 text-[10px] font-medium">
-                    All-in
-                  </span>
-                </div>
-                <span className="text-lg font-black text-white">{formatPrice(totalPrice)}</span>
-                <span className="block text-[10px] text-emerald-400 mt-0.5">
-                  Zero balance on matchday
+            {/* Live Breakdown Strip: Total, Payable Now, Remaining Due */}
+            <div className="grid grid-cols-3 gap-2 p-3 rounded-xl bg-black/30 border border-white/10 text-xs">
+              <div>
+                <span className="block text-[10px] text-slate-400">Total Amount</span>
+                <span className="font-bold text-white">{formatPrice(totalPrice)}</span>
+              </div>
+              <div className="border-x border-white/10 px-2">
+                <span className="block text-[10px] text-emerald-300">
+                  Payable Now ({paymentPercentage}%)
                 </span>
-              </button>
+                <span className="font-black text-emerald-400">{formatPrice(payableNow)}</span>
+              </div>
+              <div className="text-right">
+                <span className="block text-[10px] text-slate-400">Due at Arena</span>
+                <span
+                  className={`font-bold ${
+                    remainingDue === 0 ? 'text-emerald-400' : 'text-amber-300'
+                  }`}
+                >
+                  {formatPrice(remainingDue)}
+                </span>
+              </div>
             </div>
           </div>
 
@@ -365,7 +432,7 @@ export default function PaymentModal({
           {/* Manual Payment Instructions & Number Box */}
           <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/60 via-slate-900 to-slate-900 border border-emerald-500/40 space-y-3">
             <p className="text-xs sm:text-sm text-slate-200 leading-relaxed">
-              Send money (<strong className="text-emerald-400">{formatPrice(advanceAmount)}</strong>) to{' '}
+              Send money (<strong className="text-emerald-400">{formatPrice(payableNow)}</strong>) to{' '}
               <strong className="text-amber-400 font-mono">{PAYMENT_NUMBER}</strong> via{' '}
               <strong className="text-white">bKash / Nagad / Rocket</strong> and enter your
               Transaction ID below.
@@ -451,7 +518,7 @@ export default function PaymentModal({
                 <>
                   <ShieldCheck className="w-4 h-4 text-emerald-200" />
                   <span>
-                    Submit {selectedMethod} Booking ({formatPrice(advanceAmount)})
+                    Submit {selectedMethod} Booking ({formatPrice(payableNow)})
                   </span>
                   <ArrowRight className="w-4 h-4" />
                 </>

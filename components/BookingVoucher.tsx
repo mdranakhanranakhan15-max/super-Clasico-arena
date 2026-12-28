@@ -4,6 +4,7 @@ import React, { useRef, useState } from 'react';
 import { toPng } from 'html-to-image';
 import { Printer, Download, CheckCircle2, XCircle, X } from 'lucide-react';
 import { Booking } from '@/lib/types';
+import { resolveBookingPaymentBreakdown } from '@/lib/data';
 
 interface BookingVoucherProps {
   booking: Booking;
@@ -22,13 +23,16 @@ export default function BookingVoucher({
   const captureRef = useRef<HTMLDivElement>(null);
   const [isDownloading, setIsDownloading] = useState<boolean>(false);
 
-  const totalRate = Number(booking.totalPrice) || 0;
-  const paidNow = Number(booking.advanceAmount) || 0;
-  const dueAtVenue = Math.max(0, totalRate - paidNow);
-  const paidPercent =
-    totalRate > 0 ? Math.min(100, Math.round((paidNow / totalRate) * 100)) : 50;
+  const {
+    total: totalRate,
+    paid: paidNow,
+    due: dueAtVenue,
+    percentage: paidPercent,
+    isFullPaid,
+  } = resolveBookingPaymentBreakdown(booking);
 
   const formatBDT = (amount: number) => `৳${amount.toLocaleString('en-US')}`;
+  const paidLabel = isFullPaid ? '100% Paid' : `${paidPercent}% Advance`;
 
   const normalizedStatus = (booking.status || '').toLowerCase();
   const statusConfig =
@@ -210,18 +214,24 @@ export default function BookingVoucher({
           {/* Payment Totals Breakdown */}
           <div className="rounded-lg bg-slate-50 border border-slate-200 p-3 space-y-1.5 text-xs">
             <div className="flex items-center justify-between">
-              <span className="text-slate-600 font-medium">Total Rate</span>
+              <span className="text-slate-600 font-medium">Total Price</span>
               <span className="font-bold text-slate-900">{formatBDT(totalRate)}</span>
             </div>
             <div className="flex items-center justify-between">
-              <span className="text-slate-600 font-medium">
-                Paid Now ({paidPercent >= 100 ? '100% Full' : `${paidPercent}% Advance`})
+              <span className="text-slate-600 font-medium">Paid Amount</span>
+              <span className="font-extrabold text-emerald-700">
+                {formatBDT(paidNow)} ({paidLabel})
               </span>
-              <span className="font-extrabold text-emerald-700">{formatBDT(paidNow)}</span>
             </div>
             <div className="flex items-center justify-between pt-1.5 border-t border-slate-200">
-              <span className="text-slate-700 font-bold">Due at Venue</span>
-              <span className="font-black text-slate-900">{formatBDT(dueAtVenue)}</span>
+              <span className="text-slate-700 font-bold">Due at Arena</span>
+              <span
+                className={`font-black ${
+                  dueAtVenue === 0 ? 'text-emerald-700' : 'text-slate-900'
+                }`}
+              >
+                {formatBDT(dueAtVenue)}
+              </span>
             </div>
           </div>
 

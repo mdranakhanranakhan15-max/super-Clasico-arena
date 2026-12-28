@@ -8,8 +8,16 @@ import {
   getSlotPrice,
   getPitchGroupKey,
   isSlotInPast,
+  isValidPaymentPercentage,
+  computePaymentAmounts,
 } from '@/lib/data';
-import { BookingStatus, PaymentMethod, PaymentStatus, SportType } from '@/lib/types';
+import {
+  BookingStatus,
+  PaymentMethod,
+  PaymentPercentage,
+  PaymentStatus,
+  SportType,
+} from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
 
@@ -154,6 +162,7 @@ export async function POST(req: NextRequest) {
       durationHours,
       totalPrice,
       advanceAmount,
+      paymentPercentage,
       paymentStatus,
       paymentMethod,
       transactionId,
@@ -283,13 +292,39 @@ export async function POST(req: NextRequest) {
     const total = usesDynamicServerPricing
       ? computedSlotPrice
       : Number(totalPrice) || computedSlotPrice;
-    const resolvedPaymentStatus = (paymentStatus as PaymentStatus) || 'Advance Paid (50%)';
-    const advance =
-      resolvedPaymentStatus === 'Paid in Full (100%)'
-        ? total
-        : advanceAmount !== undefined
-        ? Number(advanceAmount)
-        : Math.round(total * 0.5);
+
+    // Validate and compute paymentPercentage (30 | 50 | 100), paidAmount, and dueAmount safely on server
+    let resolvedPercentage: PaymentPercentage;
+    if (paymentPercentage !== undefined && paymentPercentage !== null && paymentPercentage !== '') {
+      const parsedPct = Number(paymentPercentage);
+      if (!isValidPaymentPercentage(parsedPct)) {
+        return NextResponse.json(
+          {
+            success: false,
+            error: 'Invalid payment percentage. Allowed values are 30, 50, or 100.',
+            message: 'Invalid payment percentage. Allowed values are 30, 50, or 100.',
+          },
+          { status: 400 }
+        );
+      }
+      resolvedPercentage = parsedPct;
+    } else if (paymentStatus === 'Paid in Full (100%)') {
+      resolvedPercentage = 100;
+    } else if (paymentStatus === 'Advance Paid (30%)') {
+      resolvedPercentage = 30;
+    } else if (
+      advanceAmount !== undefined &&
+      total > 0 &&
+      Math.round((Number(advanceAmount) / total) * 100) === 30
+    ) {
+      resolvedPercentage = 30;
+    } else if (advanceAmount !== undefined && total > 0 && Number(advanceAmount) >= total) {
+      resolvedPercentage = 100;
+    } else {
+      resolvedPercentage = 50;
+    }
+
+    const paymentCalc = computePaymentAmounts(total, resolvedPercentage);
     const bookingId = id || `BK-${Math.floor(1000 + Math.random() * 9000)}`;
     const bookingStatus: BookingStatus = isAdminManualRequest ? 'approved' : 'pending';
     const resolvedTrxId =
@@ -306,9 +341,12 @@ export async function POST(req: NextRequest) {
       date: String(date).trim(),
       timeSlot: String(timeSlot).trim(),
       durationHours: Number(durationHours) || 1,
-      totalPrice: total,
-      advanceAmount: advance,
-      paymentStatus: resolvedPaymentStatus,
+      totalPrice: paymentCalc.totalPrice,
+      advanceAmount: paymentCalc.paidAmount,
+      paymentPercentage: paymentCalc.paymentPercentage,
+      paidAmount: paymentCalc.paidAmount,
+      dueAmount: paymentCalc.dueAmount,
+      paymentStatus: paymentCalc.paymentStatus,
       paymentMethod: paymentMethod as PaymentMethod,
       transactionId: resolvedTrxId,
       status: bookingStatus,
@@ -361,7 +399,7 @@ export async function PATCH(req: NextRequest) {
 
     await connectDB();
     const body = await req.json();
-    const { id, status, paymentStatus, notes } = body;
+    const { id, status, paymentStatus, paymentPercentage, notes } = body;
 
     if (!id) {
       return NextResponse.json(
@@ -389,6 +427,25 @@ export async function PATCH(req: NextRequest) {
         { success: false, message: `Booking with ID "${id}" not found` },
         { status: 404 }
       );
+    }
+
+    if (paymentPercentage !== undefined) {
+      const parsedPct = Number(paymentPercentage);
+      if (!isValidPaymentPercentage(parsedPct)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Invalid payment percentage. Allowed values are 30, 50, or 100.',
+          },
+          { status: 400 }
+        );
+      }
+      const calc = computePaymentAmounts(existing.totalPrice, parsedPct);
+      updatePayload.paymentPercentage = calc.paymentPercentage;
+      updatePayload.paidAmount = calc.paidAmount;
+      updatePayload.dueAmount = calc.dueAmount;
+      updatePayload.advanceAmount = calc.paidAmount;
+      updatePayload.paymentStatus = calc.paymentStatus;
     }
 
     if (updatePayload.status === 'approved') {

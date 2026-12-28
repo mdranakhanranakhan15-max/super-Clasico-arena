@@ -51,7 +51,7 @@ import {
   Booking,
   BookingStatus,
   PaymentMethod,
-  PaymentStatus,
+  PaymentPercentage,
   ReviewItem,
   SportType,
 } from '@/lib/types';
@@ -62,6 +62,8 @@ import {
   formatPriceForSport,
   getBangladeshTodayDateStr,
   isSlotInPast,
+  computePaymentAmounts,
+  resolveBookingPaymentBreakdown,
 } from '@/lib/data';
 import ChangePasswordModal from '@/components/admin/ChangePasswordModal';
 import AdminUsersTab from '@/components/admin/AdminUsersTab';
@@ -117,7 +119,7 @@ export default function AdminDashboardPage() {
   const [newSport, setNewSport] = useState<SportType>('Football Turf');
   const [newDate, setNewDate] = useState<string>(() => getBangladeshTodayDateStr());
   const [newTimeSlot, setNewTimeSlot] = useState<string>('07:00 PM - 08:00 PM');
-  const [newPaymentPercent, setNewPaymentPercent] = useState<'50' | '100'>('50');
+  const [newPaymentPercent, setNewPaymentPercent] = useState<'30' | '50' | '100'>('50');
   const [newPaymentMethod, setNewPaymentMethod] = useState<PaymentMethod>('Cash');
   const [newTransactionId, setNewTransactionId] = useState<string>('');
   const [newNotes, setNewNotes] = useState<string>('');
@@ -488,9 +490,8 @@ export default function AdminDashboardPage() {
     }
 
     const total = getSlotPrice(newSport, newTimeSlot);
-    const paymentStatus: PaymentStatus =
-      newPaymentPercent === '100' ? 'Paid in Full (100%)' : 'Advance Paid (50%)';
-    const advance = newPaymentPercent === '100' ? total : Math.round(total * 0.5);
+    const pctNum = Number(newPaymentPercent) as PaymentPercentage;
+    const calc = computePaymentAmounts(total, pctNum);
     const trxId =
       newTransactionId.trim() ||
       (newPaymentMethod === 'Cash'
@@ -505,9 +506,12 @@ export default function AdminDashboardPage() {
       sport: newSport,
       date: newDate,
       timeSlot: newTimeSlot,
-      totalPrice: total,
-      advanceAmount: advance,
-      paymentStatus,
+      totalPrice: calc.totalPrice,
+      advanceAmount: calc.paidAmount,
+      paymentPercentage: calc.paymentPercentage,
+      paidAmount: calc.paidAmount,
+      dueAmount: calc.dueAmount,
+      paymentStatus: calc.paymentStatus,
       paymentMethod: newPaymentMethod,
       transactionId: trxId,
       status: 'approved',
@@ -561,8 +565,14 @@ export default function AdminDashboardPage() {
   const approvedCount = approvedBookings.length;
   const pendingCount = bookings.filter((b) => b.status === 'pending').length;
   const rejectedCount = bookings.filter((b) => b.status === 'rejected').length;
-  const totalRevenue = approvedBookings.reduce((sum, b) => sum + (b.totalPrice || 50), 0);
-  const totalAdvanceCollected = approvedBookings.reduce((sum, b) => sum + (b.advanceAmount || 25), 0);
+  const totalRevenue = approvedBookings.reduce(
+    (sum, b) => sum + resolveBookingPaymentBreakdown(b).total,
+    0
+  );
+  const totalAdvanceCollected = approvedBookings.reduce(
+    (sum, b) => sum + resolveBookingPaymentBreakdown(b).paid,
+    0
+  );
 
   const getSportBadge = (s: SportType) => {
     switch (s) {
@@ -645,18 +655,14 @@ export default function AdminDashboardPage() {
   };
 
   const getPaymentBreakdown = (b: Booking) => {
-    const total = b.totalPrice || getSlotPrice(b.sport, b.timeSlot);
-    const paid =
-      b.advanceAmount !== undefined
-        ? b.advanceAmount
-        : b.paymentStatus === 'Paid in Full (100%)'
-        ? total
-        : Math.round(total * 0.5);
-    const due = Math.max(0, total - paid);
-    const isFullPaid =
-      b.paymentStatus === 'Paid in Full (100%)' || (total > 0 && paid >= total);
-    const pct = total > 0 ? Math.min(100, Math.round((paid / total) * 100)) : 50;
-    return { total, paid, due, isFullPaid, pct };
+    const resolved = resolveBookingPaymentBreakdown(b);
+    return {
+      total: resolved.total,
+      paid: resolved.paid,
+      due: resolved.due,
+      isFullPaid: resolved.isFullPaid,
+      pct: resolved.percentage,
+    };
   };
 
   const getPaymentPercentBadge = (b: Booking) => {
@@ -665,6 +671,13 @@ export default function AdminDashboardPage() {
       return (
         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 border border-emerald-500/40 text-emerald-300 whitespace-nowrap">
           100% Full Paid
+        </span>
+      );
+    }
+    if (pct === 30) {
+      return (
+        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 border border-sky-500/40 text-sky-300 whitespace-nowrap">
+          30% Advance
         </span>
       );
     }
@@ -1476,7 +1489,7 @@ export default function AdminDashboardPage() {
             <span className="text-2xl sm:text-3xl font-black text-emerald-400">
               ৳{totalAdvanceCollected.toLocaleString('en-US')}
             </span>
-            <span className="block text-[11px] text-emerald-500/80 mt-1">50% Advance Online</span>
+            <span className="block text-[11px] text-emerald-500/80 mt-1">30% / 50% / 100% Collected</span>
           </div>
 
           <div className="p-5 rounded-2xl glass-card border border-white/5">
@@ -2121,21 +2134,23 @@ export default function AdminDashboardPage() {
                 {/* Live Price Preview for Selected Manual Slot */}
                 {(() => {
                   const slotRate = getSlotPrice(newSport, newTimeSlot);
-                  const paidNow = newPaymentPercent === '100' ? slotRate : Math.round(slotRate * 0.5);
-                  const remaining = Math.max(0, slotRate - paidNow);
+                  const pctNum = Number(newPaymentPercent) as PaymentPercentage;
+                  const calc = computePaymentAmounts(slotRate, pctNum);
                   return (
                     <div className="p-3 rounded-xl bg-emerald-950/40 border border-emerald-500/30 flex items-center justify-between gap-2 text-xs">
                       <div>
-                        <span className="text-slate-400 block text-[10px]">Slot Rate</span>
-                        <span className="font-bold text-white">৳{slotRate.toLocaleString('en-US')}</span>
+                        <span className="text-slate-400 block text-[10px]">Total Amount</span>
+                        <span className="font-bold text-white">৳{calc.totalPrice.toLocaleString('en-US')}</span>
                       </div>
                       <div>
                         <span className="text-emerald-300 block text-[10px]">Paid Now ({newPaymentPercent}%)</span>
-                        <span className="font-black text-emerald-400">৳{paidNow.toLocaleString('en-US')}</span>
+                        <span className="font-black text-emerald-400">৳{calc.paidAmount.toLocaleString('en-US')}</span>
                       </div>
                       <div className="text-right">
-                        <span className="text-slate-400 block text-[10px]">Due at Venue</span>
-                        <span className="font-bold text-amber-300">৳{remaining.toLocaleString('en-US')}</span>
+                        <span className="text-slate-400 block text-[10px]">Due at Arena</span>
+                        <span className={`font-bold ${calc.dueAmount === 0 ? 'text-emerald-400' : 'text-amber-300'}`}>
+                          ৳{calc.dueAmount.toLocaleString('en-US')}
+                        </span>
                       </div>
                     </div>
                   );
@@ -2148,9 +2163,10 @@ export default function AdminDashboardPage() {
                     </label>
                     <select
                       value={newPaymentPercent}
-                      onChange={(e) => setNewPaymentPercent(e.target.value as '50' | '100')}
+                      onChange={(e) => setNewPaymentPercent(e.target.value as '30' | '50' | '100')}
                       className="w-full px-3 py-2.5 rounded-xl glass-input text-white text-xs focus:outline-none focus:border-emerald-500"
                     >
+                      <option value="30">30% Advance</option>
                       <option value="50">50% Advance</option>
                       <option value="100">100% Full Paid</option>
                     </select>

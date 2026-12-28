@@ -24,7 +24,7 @@ import {
   CreditCard,
 } from 'lucide-react';
 import { useBookings, SlotLockInfo } from '@/context/BookingContext';
-import { Booking, SportType } from '@/lib/types';
+import { Booking, PaymentPercentage, SportType } from '@/lib/types';
 import {
   FACILITIES,
   getTimeSlotsForSport,
@@ -35,6 +35,8 @@ import {
   isSlotInPast,
   isActiveBookingStatus,
   getPitchGroupKey,
+  computePaymentAmounts,
+  VALID_PAYMENT_PERCENTAGES,
 } from '@/lib/data';
 import CalendarPicker from './CalendarPicker';
 import PaymentModal from './PaymentModal';
@@ -61,6 +63,7 @@ export default function BookingSection() {
   const [phone, setPhone] = useState<string>('');
   const [email, setEmail] = useState<string>('');
   const [notes, setNotes] = useState<string>('');
+  const [paymentPercentage, setPaymentPercentage] = useState<PaymentPercentage>(100);
 
   // Payment Modal & Confirmation State
   const [isPaymentModalOpen, setIsPaymentModalOpen] = useState<boolean>(false);
@@ -80,9 +83,13 @@ export default function BookingSection() {
   const selectedFacility = FACILITIES.find((f) => f.name === sport) || FACILITIES[0];
   const availableSlots = useMemo(() => getTimeSlotsForSport(sport), [sport]);
 
-  // Calculate pricing for currently selected slot
-  const totalPrice = getSlotPrice(sport, timeSlot);
-  const advanceAmount = Math.round(totalPrice * 0.5);
+  // Calculate pricing for currently selected slot & payment percentage (30%, 50%, 100%)
+  const rawSlotPrice = getSlotPrice(sport, timeSlot);
+  const {
+    totalPrice,
+    paidAmount: payableNow,
+    dueAmount: remainingDue,
+  } = computePaymentAmounts(rawSlotPrice, paymentPercentage);
 
   // Map of active ('pending' + 'approved') bookings count per date for calendar indicator dots
   const bookedDatesCount = useMemo(() => {
@@ -709,7 +716,7 @@ export default function BookingSection() {
                     >
                       <CreditCard className="w-5 h-5" />
                       <span>
-                        Proceed to Payment ({formatPriceForSport(sport, advanceAmount)} via bKash / Nagad / Rocket)
+                        Proceed to Payment ({formatPriceForSport(sport, payableNow)} • {paymentPercentage}%)
                       </span>
                       <ArrowRight className="w-5 h-5" />
                     </button>
@@ -724,7 +731,7 @@ export default function BookingSection() {
                         Slot Summary
                       </span>
                       <span className="px-2 py-0.5 rounded-full bg-emerald-500/20 text-emerald-400 text-[11px] font-bold">
-                        50% Advance Model
+                        30% / 50% / 100% Pay
                       </span>
                     </div>
 
@@ -766,18 +773,40 @@ export default function BookingSection() {
                       </div>
                     </div>
 
-                    {/* Advance 50% vs Due 50% Pricing Card */}
-                    <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/60 to-slate-900 border border-emerald-500/40 space-y-2">
+                    {/* Selectable 30% / 50% / 100% Payment Preview Card */}
+                    <div className="p-4 rounded-2xl bg-gradient-to-br from-emerald-950/60 to-slate-900 border border-emerald-500/40 space-y-3">
+                      <div className="grid grid-cols-3 gap-1.5">
+                        {VALID_PAYMENT_PERCENTAGES.map((pct) => {
+                          const active = paymentPercentage === pct;
+                          return (
+                            <button
+                              key={pct}
+                              type="button"
+                              onClick={() => setPaymentPercentage(pct)}
+                              className={`py-1.5 px-2 rounded-lg text-[11px] font-bold border transition-all cursor-pointer ${
+                                active
+                                  ? 'bg-emerald-500 text-slate-950 border-emerald-400 shadow-sm'
+                                  : 'bg-black/30 text-slate-300 border-white/10 hover:border-white/25'
+                              }`}
+                            >
+                              {pct === 100 ? '100% Full' : `${pct}% Adv`}
+                            </button>
+                          );
+                        })}
+                      </div>
+
                       <div className="flex justify-between items-center text-xs">
-                        <span className="text-emerald-300 font-semibold">Pay Now (50% Advance):</span>
+                        <span className="text-emerald-300 font-semibold">
+                          Payable Now ({paymentPercentage === 100 ? '100% Full' : `${paymentPercentage}% Advance`}):
+                        </span>
                         <span className="text-lg font-black text-emerald-400">
-                          {formatPriceForSport(sport, advanceAmount)}
+                          {formatPriceForSport(sport, payableNow)}
                         </span>
                       </div>
                       <div className="flex justify-between items-center text-xs text-slate-400 pt-1 border-t border-white/10">
-                        <span>Due at Venue on Matchday:</span>
+                        <span>Remaining Due at Arena:</span>
                         <span className="font-semibold text-slate-200">
-                          {formatPriceForSport(sport, totalPrice - advanceAmount)}
+                          {formatPriceForSport(sport, remainingDue)}
                         </span>
                       </div>
                     </div>
@@ -814,6 +843,7 @@ export default function BookingSection() {
             date,
             timeSlot,
             totalPrice,
+            paymentPercentage,
             notes: notes.trim() || undefined,
           }}
           onSuccess={handlePaymentSuccess}

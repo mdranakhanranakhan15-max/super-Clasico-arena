@@ -5,6 +5,8 @@ import {
   TimeSlotConfig,
   SportType,
   PitchGroup,
+  PaymentPercentage,
+  PaymentStatus,
 } from './types';
 
 export const FACILITIES: Facility[] = [
@@ -434,6 +436,105 @@ export function getSlotPrice(sport: SportType, timeSlot?: string): number {
 
 export function formatPriceForSport(_sport: SportType, amount: number): string {
   return `৳${amount.toLocaleString('en-US')}`;
+}
+
+export const VALID_PAYMENT_PERCENTAGES: readonly PaymentPercentage[] = [30, 50, 100] as const;
+
+export function isValidPaymentPercentage(value: unknown): value is PaymentPercentage {
+  return value === 30 || value === 50 || value === 100;
+}
+
+export function getPaymentStatusForPercentage(percentage: PaymentPercentage): PaymentStatus {
+  if (percentage === 100) return 'Paid in Full (100%)';
+  if (percentage === 30) return 'Advance Paid (30%)';
+  return 'Advance Paid (50%)';
+}
+
+export function computePaymentAmounts(
+  totalPrice: number,
+  paymentPercentage: PaymentPercentage
+): {
+  totalPrice: number;
+  paymentPercentage: PaymentPercentage;
+  paidAmount: number;
+  dueAmount: number;
+  paymentStatus: PaymentStatus;
+} {
+  const safeTotal = Math.max(0, Math.round(Number(totalPrice) || 0));
+  const paidAmount =
+    paymentPercentage === 100
+      ? safeTotal
+      : Math.round((safeTotal * paymentPercentage) / 100);
+  const dueAmount = Math.max(0, safeTotal - paidAmount);
+  return {
+    totalPrice: safeTotal,
+    paymentPercentage,
+    paidAmount,
+    dueAmount,
+    paymentStatus: getPaymentStatusForPercentage(paymentPercentage),
+  };
+}
+
+/**
+ * Backward-compatible helper that safely extracts total, paid, due, and percentage
+ * from both new bookings (with paymentPercentage/paidAmount/dueAmount) and legacy MongoDB bookings.
+ */
+export function resolveBookingPaymentBreakdown(b: Partial<Booking>): {
+  total: number;
+  paid: number;
+  due: number;
+  percentage: number;
+  isFullPaid: boolean;
+} {
+  const total = Math.max(
+    0,
+    Math.round(
+      Number(b.totalPrice) ||
+        (b.sport ? getSlotPrice(b.sport, b.timeSlot) : 0)
+    )
+  );
+
+  let paid: number;
+  if (typeof b.paidAmount === 'number' && !Number.isNaN(b.paidAmount)) {
+    paid = Math.max(0, Math.round(b.paidAmount));
+  } else if (typeof b.advanceAmount === 'number' && !Number.isNaN(b.advanceAmount)) {
+    paid = Math.max(0, Math.round(b.advanceAmount));
+  } else if (isValidPaymentPercentage(b.paymentPercentage)) {
+    paid =
+      b.paymentPercentage === 100
+        ? total
+        : Math.round((total * b.paymentPercentage) / 100);
+  } else if (b.paymentStatus === 'Paid in Full (100%)') {
+    paid = total;
+  } else if (b.paymentStatus === 'Advance Paid (30%)') {
+    paid = Math.round(total * 0.3);
+  } else {
+    paid = Math.round(total * 0.5);
+  }
+
+  const due =
+    typeof b.dueAmount === 'number' && !Number.isNaN(b.dueAmount)
+      ? Math.max(0, Math.round(b.dueAmount))
+      : Math.max(0, total - paid);
+
+  let percentage: number;
+  if (isValidPaymentPercentage(b.paymentPercentage)) {
+    percentage = b.paymentPercentage;
+  } else if (b.paymentStatus === 'Paid in Full (100%)' || (total > 0 && paid >= total)) {
+    percentage = 100;
+  } else if (b.paymentStatus === 'Advance Paid (30%)') {
+    percentage = 30;
+  } else if (b.paymentStatus === 'Advance Paid (50%)') {
+    percentage = 50;
+  } else if (total > 0) {
+    percentage = Math.min(100, Math.round((paid / total) * 100));
+  } else {
+    percentage = 50;
+  }
+
+  const isFullPaid = percentage === 100 || (total > 0 && due === 0 && paid >= total);
+
+  return { total, paid, due, percentage, isFullPaid };
 }
 
 export interface BangladeshDateTime {

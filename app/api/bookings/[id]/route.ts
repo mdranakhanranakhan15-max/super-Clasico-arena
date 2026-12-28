@@ -3,7 +3,11 @@ import mongoose from 'mongoose';
 import { connectDB } from '@/lib/mongodb';
 import { getAuthenticatedAdmin } from '@/lib/adminAuth';
 import Booking from '@/models/Booking';
-import { getPitchGroupKey } from '@/lib/data';
+import {
+  getPitchGroupKey,
+  isValidPaymentPercentage,
+  computePaymentAmounts,
+} from '@/lib/data';
 import { BookingStatus } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
@@ -130,9 +134,30 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
       }
     }
 
+    const updateFields: Record<string, any> = { ...body };
+
+    if (body.paymentPercentage !== undefined) {
+      const parsedPct = Number(body.paymentPercentage);
+      if (!isValidPaymentPercentage(parsedPct)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Invalid payment percentage. Allowed values are 30, 50, or 100.',
+          },
+          { status: 400 }
+        );
+      }
+      const calc = computePaymentAmounts(existing.totalPrice, parsedPct);
+      updateFields.paymentPercentage = calc.paymentPercentage;
+      updateFields.paidAmount = calc.paidAmount;
+      updateFields.dueAmount = calc.dueAmount;
+      updateFields.advanceAmount = calc.paidAmount;
+      updateFields.paymentStatus = calc.paymentStatus;
+    }
+
     const updated = await Booking.findOneAndUpdate(
       filter,
-      { $set: body },
+      { $set: updateFields },
       { new: true, runValidators: true }
     );
 
