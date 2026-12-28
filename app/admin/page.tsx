@@ -44,6 +44,7 @@ import {
   KeyRound,
   Banknote,
   Menu,
+  BarChart3,
 } from 'lucide-react';
 import { useBookings } from '@/context/BookingContext';
 import {
@@ -67,6 +68,8 @@ import {
 } from '@/lib/data';
 import ChangePasswordModal from '@/components/admin/ChangePasswordModal';
 import AdminUsersTab from '@/components/admin/AdminUsersTab';
+import CollectDueModal from '@/components/admin/CollectDueModal';
+import AdminReportsTab from '@/components/admin/AdminReportsTab';
 
 export default function AdminDashboardPage() {
   const {
@@ -94,9 +97,13 @@ export default function AdminDashboardPage() {
   const canDelete = isMainAdmin || Boolean(currentUser?.permissions?.canDelete);
   const canManualBook = isMainAdmin || Boolean(currentUser?.permissions?.canManualBook);
 
-  // Active Admin Tab ('bookings' | 'reviews' | 'users') & Mobile Drawer state
-  const [activeTab, setActiveTab] = useState<'bookings' | 'reviews' | 'users'>('bookings');
+  // Active Admin Tab ('bookings' | 'reports' | 'reviews' | 'users') & Mobile Drawer state
+  const [activeTab, setActiveTab] = useState<'bookings' | 'reports' | 'reviews' | 'users'>('bookings');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
+
+  // Due Payment Collection Modal & Reports Refresh Signal
+  const [dueModalBooking, setDueModalBooking] = useState<Booking | null>(null);
+  const [reportsRefreshSignal, setReportsRefreshSignal] = useState<number>(0);
 
   // Reviews Moderation State
   const [reviews, setReviews] = useState<ReviewItem[]>([]);
@@ -996,6 +1003,25 @@ export default function AdminDashboardPage() {
 
       <div className="pt-2 mt-2 border-t border-white/10" />
 
+      {/* Reports & Analytics Tab */}
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('reports');
+          onItemClick?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          activeTab === 'reports'
+            ? 'bg-emerald-500/20 text-emerald-300 border border-emerald-400/40'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <BarChart3 className="w-4 h-4 text-emerald-400 shrink-0" />
+          <span>Reports / Analytics</span>
+        </div>
+      </button>
+
       {/* Reviews Moderation Tab */}
       <button
         type="button"
@@ -1364,6 +1390,12 @@ export default function AdminDashboardPage() {
 
         {activeTab === 'users' && isMainAdmin ? (
           <AdminUsersTab onToast={showToast} />
+        ) : activeTab === 'reports' ? (
+          <AdminReportsTab
+            canEdit={canEdit}
+            refreshSignal={reportsRefreshSignal}
+            onCollectDue={(b) => setDueModalBooking(b)}
+          />
         ) : activeTab === 'reviews' ? (
           /* Reviews Moderation Section */
           <div className="space-y-4">
@@ -1716,6 +1748,26 @@ export default function AdminDashboardPage() {
                             </button>
                           )}
                         </div>
+                        {b.dueCollectedAt && (
+                          <div className="text-[10px] text-emerald-300/90 flex items-center gap-1.5 px-1">
+                            <CheckCircle2 className="w-3 h-3 text-emerald-400 shrink-0" />
+                            <span>
+                              Due settled via {b.duePaymentMethod || 'Cash'} on{' '}
+                              {new Date(b.dueCollectedAt).toLocaleDateString()}
+                            </span>
+                          </div>
+                        )}
+
+                        {canEdit && pay.due > 0 && b.status !== 'rejected' && (
+                          <button
+                            type="button"
+                            onClick={() => setDueModalBooking(b)}
+                            className="w-full py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                          >
+                            <Banknote className="w-3.5 h-3.5 shrink-0" />
+                            <span>Collect Due ({formatPriceForSport(b.sport, pay.due)})</span>
+                          </button>
+                        )}
                       </div>
                     );
                   })()}
@@ -1908,6 +1960,21 @@ export default function AdminDashboardPage() {
                                   <Receipt className="w-3 h-3 text-slate-400 shrink-0" />
                                   <span>{b.transactionId || 'No TrxID'}</span>
                                 </div>
+                                {b.dueCollectedAt && (
+                                  <span className="block text-[10px] text-emerald-300/85">
+                                    Due settled via {b.duePaymentMethod || 'Cash'}
+                                  </span>
+                                )}
+                                {canEdit && pay.due > 0 && b.status !== 'rejected' && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setDueModalBooking(b)}
+                                    className="mt-1 px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-[11px] inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
+                                  >
+                                    <Banknote className="w-3 h-3 shrink-0" />
+                                    <span>Collect Due ({formatPriceForSport(b.sport, pay.due)})</span>
+                                  </button>
+                                )}
                               </div>
                             );
                           })()}
@@ -2251,6 +2318,20 @@ export default function AdminDashboardPage() {
         username={currentUser.username}
         onClose={() => setIsChangePasswordOpen(false)}
         onSuccess={(msg) => showToast(msg)}
+      />
+
+      {/* Collect Due Payment Modal */}
+      <CollectDueModal
+        booking={dueModalBooking}
+        onClose={() => setDueModalBooking(null)}
+        onCollected={async (_updated, collectedAmount, method) => {
+          setDueModalBooking(null);
+          await refreshBookings();
+          setReportsRefreshSignal((n) => n + 1);
+          showToast(
+            `Collected ৳${collectedAmount.toLocaleString('en-US')} via ${method} — marked 100% Full Paid!`
+          );
+        }}
       />
     </div>
   );

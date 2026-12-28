@@ -7,10 +7,13 @@ import {
   getPitchGroupKey,
   isValidPaymentPercentage,
   computePaymentAmounts,
+  getSlotPrice,
 } from '@/lib/data';
-import { BookingStatus } from '@/lib/types';
+import { BookingStatus, PaymentMethod } from '@/lib/types';
 
 export const dynamic = 'force-dynamic';
+
+const VALID_DUE_METHODS: PaymentMethod[] = ['Cash', 'bKash', 'Nagad', 'Rocket'];
 
 function getBookingSportLabel(b: Record<string, any>): string {
   return String(b.sport || b.facilityName || b.facilityId || '').trim();
@@ -135,8 +138,34 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
     }
 
     const updateFields: Record<string, any> = { ...body };
+    delete updateFields.collectDue;
 
-    if (body.paymentPercentage !== undefined) {
+    if (body.collectDue === true) {
+      const dueMethodRaw = body.duePaymentMethod ? String(body.duePaymentMethod) : 'Cash';
+      if (!VALID_DUE_METHODS.includes(dueMethodRaw as PaymentMethod)) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: 'Invalid due collection method. Allowed values: Cash, bKash, Nagad, Rocket.',
+          },
+          { status: 400 }
+        );
+      }
+
+      const authoritativeTotal = Math.max(
+        0,
+        Math.round(Number(existing.totalPrice) || getSlotPrice(existing.sport, existing.timeSlot))
+      );
+
+      updateFields.totalPrice = authoritativeTotal;
+      updateFields.paidAmount = authoritativeTotal;
+      updateFields.advanceAmount = authoritativeTotal;
+      updateFields.dueAmount = 0;
+      updateFields.paymentPercentage = 100;
+      updateFields.paymentStatus = 'Paid in Full (100%)';
+      updateFields.dueCollectedAt = new Date();
+      updateFields.duePaymentMethod = dueMethodRaw as PaymentMethod;
+    } else if (body.paymentPercentage !== undefined) {
       const parsedPct = Number(body.paymentPercentage);
       if (!isValidPaymentPercentage(parsedPct)) {
         return NextResponse.json(
@@ -163,7 +192,7 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
 
     return NextResponse.json({
       success: true,
-      message: 'Booking updated successfully',
+      message: body.collectDue ? 'Due payment collected and marked 100% paid' : 'Booking updated successfully',
       booking: updated,
     });
   } catch (error: any) {

@@ -1,11 +1,15 @@
 import { resolveBookingPaymentBreakdown } from '@/lib/data';
 import { Booking, SportType } from '@/lib/types';
 
-export type NotifiableBooking = Omit<Partial<Booking>, 'createdAt' | 'sport'> & {
+export type NotifiableBooking = Omit<
+  Partial<Booking>,
+  'createdAt' | 'dueCollectedAt' | 'sport'
+> & {
   sport?: SportType | string;
   facilityName?: string;
   timeSlots?: string[];
   createdAt?: string | Date;
+  dueCollectedAt?: string | Date;
 };
 
 const NTFY_TIMEOUT_MS = 5000;

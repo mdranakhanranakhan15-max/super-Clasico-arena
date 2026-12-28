@@ -21,6 +21,8 @@ export interface IBookingDocument extends Document {
   paymentPercentage?: PaymentPercentage;
   paidAmount?: number;
   dueAmount?: number;
+  dueCollectedAt?: Date;
+  duePaymentMethod?: PaymentMethod;
   paymentStatus: PaymentStatus;
   paymentMethod: PaymentMethod;
   transactionId: string;
@@ -97,6 +99,13 @@ const BookingSchema = new Schema<IBookingDocument>(
       type: Number,
       min: 0,
     },
+    dueCollectedAt: {
+      type: Date,
+    },
+    duePaymentMethod: {
+      type: String,
+      enum: ['bKash', 'Nagad', 'Rocket', 'Cash'],
+    },
     paymentStatus: {
       type: String,
       enum: [
@@ -160,13 +169,15 @@ const existingPaymentStatusPath = existingBookingModel?.schema?.path('paymentSta
   | { enumValues?: string[] }
   | undefined;
 const hasPaymentPercentagePath = Boolean(existingBookingModel?.schema?.path('paymentPercentage'));
+const hasDueCollectedAtPath = Boolean(existingBookingModel?.schema?.path('dueCollectedAt'));
 if (
   existingBookingModel &&
   ((existingSportPath?.enumValues && existingSportPath.enumValues.length > 0) ||
     (existingPaymentPath?.enumValues && !existingPaymentPath.enumValues.includes('Cash')) ||
     (existingPaymentStatusPath?.enumValues &&
       !existingPaymentStatusPath.enumValues.includes('Advance Paid (30%)')) ||
-    !hasPaymentPercentagePath)
+    !hasPaymentPercentagePath ||
+    !hasDueCollectedAtPath)
 ) {
   mongoose.deleteModel('Booking');
 }
