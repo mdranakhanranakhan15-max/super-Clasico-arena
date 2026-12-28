@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { connectDB } from '@/lib/mongodb';
 import { getAuthenticatedAdmin } from '@/lib/adminAuth';
+import { sendBookingNotification } from '@/lib/notify';
 import Booking from '@/models/Booking';
 import {
   FACILITIES,
@@ -352,6 +353,8 @@ export async function POST(req: NextRequest) {
       status: bookingStatus,
       notes: notes ? String(notes).trim() : undefined,
     });
+
+    await sendBookingNotification(newBooking);
 
     return NextResponse.json(
       {
