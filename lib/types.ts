@@ -33,6 +33,7 @@ export interface Booking {
   paymentPercentage?: PaymentPercentage;
   paidAmount?: number;
   dueAmount?: number;
+  discountAmount?: number;
   dueCollectedAt?: string;
   duePaymentMethod?: PaymentMethod;
   paymentStatus: PaymentStatus;

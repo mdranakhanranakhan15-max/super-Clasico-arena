@@ -69,6 +69,7 @@ import {
 import ChangePasswordModal from '@/components/admin/ChangePasswordModal';
 import AdminUsersTab from '@/components/admin/AdminUsersTab';
 import CollectDueModal from '@/components/admin/CollectDueModal';
+import AdminDueCollectionTab from '@/components/admin/AdminDueCollectionTab';
 import AdminReportsTab from '@/components/admin/AdminReportsTab';
 
 export default function AdminDashboardPage() {
@@ -97,8 +98,10 @@ export default function AdminDashboardPage() {
   const canDelete = isMainAdmin || Boolean(currentUser?.permissions?.canDelete);
   const canManualBook = isMainAdmin || Boolean(currentUser?.permissions?.canManualBook);
 
-  // Active Admin Tab ('bookings' | 'reports' | 'reviews' | 'users') & Mobile Drawer state
-  const [activeTab, setActiveTab] = useState<'bookings' | 'reports' | 'reviews' | 'users'>('bookings');
+  // Active Admin Tab ('bookings' | 'due_collection' | 'reports' | 'reviews' | 'users') & Mobile Drawer state
+  const [activeTab, setActiveTab] = useState<
+    'bookings' | 'due_collection' | 'reports' | 'reviews' | 'users'
+  >('bookings');
   const [isMobileSidebarOpen, setIsMobileSidebarOpen] = useState<boolean>(false);
 
   // Due Payment Collection Modal & Reports Refresh Signal
@@ -580,6 +583,14 @@ export default function AdminDashboardPage() {
     (sum, b) => sum + resolveBookingPaymentBreakdown(b).paid,
     0
   );
+  const pendingDueBookingsCount = useMemo(
+    () =>
+      bookings.filter((b) => {
+        const s = String(b.status || '').toLowerCase();
+        return s !== 'rejected' && s !== 'cancelled' && resolveBookingPaymentBreakdown(b).due > 0;
+      }).length,
+    [bookings]
+  );
 
   const getSportBadge = (s: SportType) => {
     switch (s) {
@@ -1003,7 +1014,35 @@ export default function AdminDashboardPage() {
 
       <div className="pt-2 mt-2 border-t border-white/10" />
 
-      {/* Reports & Analytics Tab */}
+      {/* Due Collection Tab (Dedicated Category with Pending Due Count Badge) */}
+      <button
+        type="button"
+        onClick={() => {
+          setActiveTab('due_collection');
+          onItemClick?.();
+        }}
+        className={`w-full flex items-center justify-between gap-2.5 px-3.5 py-2.5 rounded-xl text-xs font-semibold transition-all whitespace-nowrap cursor-pointer ${
+          activeTab === 'due_collection'
+            ? 'bg-amber-500/20 text-amber-200 border border-amber-400/45'
+            : 'text-slate-400 hover:text-slate-200 hover:bg-white/5 border border-transparent'
+        }`}
+      >
+        <div className="flex items-center gap-2.5">
+          <Banknote className="w-4 h-4 text-amber-400 shrink-0" />
+          <span>Due Collection</span>
+        </div>
+        <span
+          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+            pendingDueBookingsCount > 0
+              ? 'bg-amber-500/25 text-amber-300'
+              : 'bg-white/10 text-slate-400'
+          }`}
+        >
+          {pendingDueBookingsCount}
+        </span>
+      </button>
+
+      {/* Reports Tab (Dedicated Category) */}
       <button
         type="button"
         onClick={() => {
@@ -1018,7 +1057,7 @@ export default function AdminDashboardPage() {
       >
         <div className="flex items-center gap-2.5">
           <BarChart3 className="w-4 h-4 text-emerald-400 shrink-0" />
-          <span>Reports / Analytics</span>
+          <span>Reports</span>
         </div>
       </button>
 
@@ -1390,12 +1429,14 @@ export default function AdminDashboardPage() {
 
         {activeTab === 'users' && isMainAdmin ? (
           <AdminUsersTab onToast={showToast} />
-        ) : activeTab === 'reports' ? (
-          <AdminReportsTab
+        ) : activeTab === 'due_collection' ? (
+          <AdminDueCollectionTab
+            bookings={bookings}
             canEdit={canEdit}
-            refreshSignal={reportsRefreshSignal}
             onCollectDue={(b) => setDueModalBooking(b)}
           />
+        ) : activeTab === 'reports' ? (
+          <AdminReportsTab refreshSignal={reportsRefreshSignal} />
         ) : activeTab === 'reviews' ? (
           /* Reviews Moderation Section */
           <div className="space-y-4">
@@ -2320,16 +2361,19 @@ export default function AdminDashboardPage() {
         onSuccess={(msg) => showToast(msg)}
       />
 
-      {/* Collect Due Payment Modal */}
+      {/* Collect Due Payment Modal (stays open to show printable voucher after settling) */}
       <CollectDueModal
         booking={dueModalBooking}
         onClose={() => setDueModalBooking(null)}
-        onCollected={async (_updated, collectedAmount, method) => {
-          setDueModalBooking(null);
+        onCollected={async (_updated, netCollected, discountApplied, method) => {
           await refreshBookings();
           setReportsRefreshSignal((n) => n + 1);
           showToast(
-            `Collected ৳${collectedAmount.toLocaleString('en-US')} via ${method} — marked 100% Full Paid!`
+            `Collected ৳${netCollected.toLocaleString('en-US')} via ${method}${
+              discountApplied > 0
+                ? ` (৳${discountApplied.toLocaleString('en-US')} discount)`
+                : ''
+            } — marked Full Paid!`
           );
         }}
       />

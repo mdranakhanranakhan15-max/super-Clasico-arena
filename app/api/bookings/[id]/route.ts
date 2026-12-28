@@ -7,7 +7,7 @@ import {
   getPitchGroupKey,
   isValidPaymentPercentage,
   computePaymentAmounts,
-  getSlotPrice,
+  resolveBookingPaymentBreakdown,
 } from '@/lib/data';
 import { BookingStatus, PaymentMethod } from '@/lib/types';
 
@@ -152,14 +152,42 @@ export async function PATCH(req: NextRequest, { params }: RouteParams) {
         );
       }
 
-      const authoritativeTotal = Math.max(
-        0,
-        Math.round(Number(existing.totalPrice) || getSlotPrice(existing.sport, existing.timeSlot))
-      );
+      const currentPay = resolveBookingPaymentBreakdown({
+        totalPrice: existing.totalPrice,
+        advanceAmount: existing.advanceAmount,
+        paymentPercentage: existing.paymentPercentage,
+        paidAmount: existing.paidAmount,
+        dueAmount: existing.dueAmount,
+        discountAmount: existing.discountAmount,
+        paymentStatus: existing.paymentStatus,
+        sport: existing.sport,
+        timeSlot: existing.timeSlot,
+      });
 
-      updateFields.totalPrice = authoritativeTotal;
-      updateFields.paidAmount = authoritativeTotal;
-      updateFields.advanceAmount = authoritativeTotal;
+      const rawDiscount =
+        body.discountAmount !== undefined && body.discountAmount !== null && body.discountAmount !== ''
+          ? Number(body.discountAmount)
+          : 0;
+
+      if (!Number.isFinite(rawDiscount) || rawDiscount < 0 || rawDiscount > currentPay.due) {
+        return NextResponse.json(
+          {
+            success: false,
+            message: `Discount must be between ৳0 and ৳${currentPay.due.toLocaleString('en-US')}.`,
+          },
+          { status: 400 }
+        );
+      }
+
+      const appliedDiscount = Math.round(rawDiscount);
+      const netPayableNow = Math.max(0, currentPay.due - appliedDiscount);
+      const updatedPaidAmount = currentPay.paid + netPayableNow;
+      const updatedDiscountAmount = currentPay.discount + appliedDiscount;
+
+      updateFields.totalPrice = currentPay.total;
+      updateFields.discountAmount = updatedDiscountAmount;
+      updateFields.paidAmount = updatedPaidAmount;
+      updateFields.advanceAmount = updatedPaidAmount;
       updateFields.dueAmount = 0;
       updateFields.paymentPercentage = 100;
       updateFields.paymentStatus = 'Paid in Full (100%)';

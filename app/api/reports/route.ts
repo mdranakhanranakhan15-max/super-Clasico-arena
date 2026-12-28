@@ -60,6 +60,7 @@ export async function GET(req: NextRequest) {
     let totalMatches = 0;
     let totalHours = 0;
     let totalBookingAmount = 0;
+    let totalDiscount = 0;
     let totalCollected = 0;
     let totalPendingDue = 0;
     let approvedCount = 0;
@@ -72,6 +73,7 @@ export async function GET(req: NextRequest) {
         matches: number;
         hours: number;
         totalAmount: number;
+        discountAmount: number;
         collectedAmount: number;
         dueAmount: number;
       }
@@ -86,6 +88,7 @@ export async function GET(req: NextRequest) {
       totalMatches += 1;
       totalHours += hours;
       totalBookingAmount += pay.total;
+      totalDiscount += pay.discount;
       totalCollected += pay.paid;
       totalPendingDue += pay.due;
       if (statusNorm === 'approved') approvedCount += 1;
@@ -96,6 +99,7 @@ export async function GET(req: NextRequest) {
         matches: 0,
         hours: 0,
         totalAmount: 0,
+        discountAmount: 0,
         collectedAmount: 0,
         dueAmount: 0,
       };
@@ -103,6 +107,7 @@ export async function GET(req: NextRequest) {
       existingFac.matches += 1;
       existingFac.hours += hours;
       existingFac.totalAmount += pay.total;
+      existingFac.discountAmount += pay.discount;
       existingFac.collectedAmount += pay.paid;
       existingFac.dueAmount += pay.due;
       facilityMap.set(sportName, existingFac);
@@ -125,6 +130,7 @@ export async function GET(req: NextRequest) {
           totalMatches,
           totalHours,
           totalBookingAmount,
+          totalDiscount,
           totalCollected,
           totalPendingDue,
           approvedCount,

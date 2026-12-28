@@ -476,11 +476,12 @@ export function computePaymentAmounts(
 }
 
 /**
- * Backward-compatible helper that safely extracts total, paid, due, and percentage
- * from both new bookings (with paymentPercentage/paidAmount/dueAmount) and legacy MongoDB bookings.
+ * Backward-compatible helper that safely extracts total, discount, paid, due, and percentage
+ * from both new bookings (with paymentPercentage/paidAmount/dueAmount/discountAmount) and legacy MongoDB bookings.
  */
 export function resolveBookingPaymentBreakdown(b: Partial<Booking>): {
   total: number;
+  discount: number;
   paid: number;
   due: number;
   percentage: number;
@@ -494,6 +495,11 @@ export function resolveBookingPaymentBreakdown(b: Partial<Booking>): {
     )
   );
 
+  const discount =
+    typeof b.discountAmount === 'number' && !Number.isNaN(b.discountAmount)
+      ? Math.max(0, Math.round(b.discountAmount))
+      : 0;
+
   let paid: number;
   if (typeof b.paidAmount === 'number' && !Number.isNaN(b.paidAmount)) {
     paid = Math.max(0, Math.round(b.paidAmount));
@@ -502,10 +508,10 @@ export function resolveBookingPaymentBreakdown(b: Partial<Booking>): {
   } else if (isValidPaymentPercentage(b.paymentPercentage)) {
     paid =
       b.paymentPercentage === 100
-        ? total
+        ? Math.max(0, total - discount)
         : Math.round((total * b.paymentPercentage) / 100);
   } else if (b.paymentStatus === 'Paid in Full (100%)') {
-    paid = total;
+    paid = Math.max(0, total - discount);
   } else if (b.paymentStatus === 'Advance Paid (30%)') {
     paid = Math.round(total * 0.3);
   } else {
@@ -515,12 +521,15 @@ export function resolveBookingPaymentBreakdown(b: Partial<Booking>): {
   const due =
     typeof b.dueAmount === 'number' && !Number.isNaN(b.dueAmount)
       ? Math.max(0, Math.round(b.dueAmount))
-      : Math.max(0, total - paid);
+      : Math.max(0, total - discount - paid);
 
   let percentage: number;
   if (isValidPaymentPercentage(b.paymentPercentage)) {
     percentage = b.paymentPercentage;
-  } else if (b.paymentStatus === 'Paid in Full (100%)' || (total > 0 && paid >= total)) {
+  } else if (
+    b.paymentStatus === 'Paid in Full (100%)' ||
+    (total > 0 && due === 0 && paid + discount >= total)
+  ) {
     percentage = 100;
   } else if (b.paymentStatus === 'Advance Paid (30%)') {
     percentage = 30;
@@ -532,9 +541,10 @@ export function resolveBookingPaymentBreakdown(b: Partial<Booking>): {
     percentage = 50;
   }
 
-  const isFullPaid = percentage === 100 || (total > 0 && due === 0 && paid >= total);
+  const isFullPaid =
+    percentage === 100 || (total > 0 && due === 0 && paid + discount >= total);
 
-  return { total, paid, due, percentage, isFullPaid };
+  return { total, discount, paid, due, percentage, isFullPaid };
 }
 
 export interface BangladeshDateTime {

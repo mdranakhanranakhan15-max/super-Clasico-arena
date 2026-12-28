@@ -25,14 +25,21 @@ export default function BookingVoucher({
 
   const {
     total: totalRate,
+    discount: discountAmount,
     paid: paidNow,
     due: dueAtVenue,
     percentage: paidPercent,
     isFullPaid,
   } = resolveBookingPaymentBreakdown(booking);
 
+  const durationHours = Math.max(1, Number(booking.durationHours) || 1);
+  const durationLabel = `${durationHours} ${durationHours === 1 ? 'hr' : 'hrs'}`;
   const formatBDT = (amount: number) => `৳${amount.toLocaleString('en-US')}`;
-  const paidLabel = isFullPaid ? '100% Paid' : `${paidPercent}% Advance`;
+  const paidLabel = isFullPaid
+    ? discountAmount > 0
+      ? 'Full Paid'
+      : '100% Paid'
+    : `${paidPercent}% Advance`;
 
   const normalizedStatus = (booking.status || '').toLowerCase();
   const statusConfig =
@@ -191,13 +198,18 @@ export default function BookingVoucher({
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1 border-b border-slate-100">
-              <span className="text-slate-500 font-medium">Time Slot</span>
-              <span className="font-bold text-slate-900 text-right">{booking.timeSlot}</span>
+              <span className="text-slate-500 font-medium">Time Slot &amp; Duration</span>
+              <span className="font-bold text-slate-900 text-right">
+                {booking.timeSlot} ({durationLabel})
+              </span>
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1 border-b border-slate-100">
               <span className="text-slate-500 font-medium">Payment Method</span>
-              <span className="font-bold text-slate-900 text-right">{booking.paymentMethod}</span>
+              <span className="font-bold text-slate-900 text-right">
+                {booking.paymentMethod}
+                {booking.duePaymentMethod ? ` + ${booking.duePaymentMethod} (Due)` : ''}
+              </span>
             </div>
 
             <div className="flex items-center justify-between gap-3 py-1">
@@ -217,14 +229,20 @@ export default function BookingVoucher({
               <span className="text-slate-600 font-medium">Total Price</span>
               <span className="font-bold text-slate-900">{formatBDT(totalRate)}</span>
             </div>
+            {discountAmount > 0 && (
+              <div className="flex items-center justify-between">
+                <span className="text-slate-600 font-medium">Discount</span>
+                <span className="font-bold text-rose-600">-{formatBDT(discountAmount)}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between">
-              <span className="text-slate-600 font-medium">Paid Amount</span>
+              <span className="text-slate-600 font-medium">Total Paid</span>
               <span className="font-extrabold text-emerald-700">
                 {formatBDT(paidNow)} ({paidLabel})
               </span>
             </div>
             <div className="flex items-center justify-between pt-1.5 border-t border-slate-200">
-              <span className="text-slate-700 font-bold">Due at Arena</span>
+              <span className="text-slate-700 font-bold">Remaining Due</span>
               <span
                 className={`font-black ${
                   dueAtVenue === 0 ? 'text-emerald-700' : 'text-slate-900'

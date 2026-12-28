@@ -17,6 +17,7 @@ import {
   CheckCircle2,
   Clock3,
   Phone,
+  Tag,
 } from 'lucide-react';
 import { Booking, SportType } from '@/lib/types';
 import { getBangladeshNow, resolveBookingPaymentBreakdown } from '@/lib/data';
@@ -25,6 +26,7 @@ interface ReportSummary {
   totalMatches: number;
   totalHours: number;
   totalBookingAmount: number;
+  totalDiscount: number;
   totalCollected: number;
   totalPendingDue: number;
   approvedCount: number;
@@ -36,6 +38,7 @@ interface FacilityBreakdownRow {
   matches: number;
   hours: number;
   totalAmount: number;
+  discountAmount: number;
   collectedAmount: number;
   dueAmount: number;
 }
@@ -43,9 +46,7 @@ interface FacilityBreakdownRow {
 type PresetKey = 'today' | 'this_month' | 'last_month' | 'all_time' | 'custom';
 
 interface AdminReportsTabProps {
-  canEdit: boolean;
   refreshSignal: number;
-  onCollectDue: (booking: Booking) => void;
 }
 
 function getPresetRange(preset: Exclude<PresetKey, 'custom'>): { from: string; to: string } {
@@ -75,11 +76,7 @@ function getPresetRange(preset: Exclude<PresetKey, 'custom'>): { from: string; t
   return { from: '', to: '' };
 }
 
-export default function AdminReportsTab({
-  canEdit,
-  refreshSignal,
-  onCollectDue,
-}: AdminReportsTabProps) {
+export default function AdminReportsTab({ refreshSignal }: AdminReportsTabProps) {
   const initialRange = getPresetRange('this_month');
   const [activePreset, setActivePreset] = useState<PresetKey>('this_month');
   const [fromDate, setFromDate] = useState<string>(initialRange.from);
@@ -91,6 +88,7 @@ export default function AdminReportsTab({
     totalMatches: 0,
     totalHours: 0,
     totalBookingAmount: 0,
+    totalDiscount: 0,
     totalCollected: 0,
     totalPendingDue: 0,
     approvedCount: 0,
@@ -116,7 +114,16 @@ export default function AdminReportsTab({
         setIsLoading(false);
         return;
       }
-      setSummary(data.summary);
+      setSummary({
+        totalMatches: data.summary?.totalMatches || 0,
+        totalHours: data.summary?.totalHours || 0,
+        totalBookingAmount: data.summary?.totalBookingAmount || 0,
+        totalDiscount: data.summary?.totalDiscount || 0,
+        totalCollected: data.summary?.totalCollected || 0,
+        totalPendingDue: data.summary?.totalPendingDue || 0,
+        approvedCount: data.summary?.approvedCount || 0,
+        pendingCount: data.summary?.pendingCount || 0,
+      });
       setFacilityBreakdown(Array.isArray(data.facilityBreakdown) ? data.facilityBreakdown : []);
       setBookings(Array.isArray(data.bookings) ? data.bookings : []);
     } catch {
@@ -137,7 +144,7 @@ export default function AdminReportsTab({
     setToDate(range.to);
   };
 
-  const formatBDT = (amount: number) => `৳${Math.round(amount).toLocaleString('en-US')}`;
+  const formatBDT = (amount: number) => `৳${Math.max(0, Math.round(amount)).toLocaleString('en-US')}`;
 
   const getFacilityIcon = (name: string) => {
     switch (name as SportType) {
@@ -156,9 +163,10 @@ export default function AdminReportsTab({
     }
   };
 
+  const netBillable = Math.max(0, summary.totalBookingAmount - summary.totalDiscount);
   const collectionRate =
-    summary.totalBookingAmount > 0
-      ? Math.min(100, Math.round((summary.totalCollected / summary.totalBookingAmount) * 100))
+    netBillable > 0
+      ? Math.min(100, Math.round((summary.totalCollected / netBillable) * 100))
       : 0;
 
   return (
@@ -172,7 +180,7 @@ export default function AdminReportsTab({
               <span>Date-Range &amp; Monthly Reports</span>
             </h2>
             <p className="text-xs text-slate-400 mt-0.5">
-              Financial &amp; match breakdown across active bookings (rejected/cancelled excluded).
+              Financial, discount, and match analytics across active bookings (cancelled/rejected excluded).
             </p>
           </div>
 
@@ -259,19 +267,17 @@ export default function AdminReportsTab({
         </div>
       )}
 
-      {/* 4 Summary KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-        <div className="p-5 rounded-2xl glass-card border border-white/10">
+      {/* 5 Summary KPI Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-5 gap-4">
+        <div className="p-4 sm:p-5 rounded-2xl glass-card border border-white/10">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Total Matches &amp; Hours
+              Total Matches
             </span>
             <Calendar className="w-4 h-4 text-emerald-400" />
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="text-2xl sm:text-3xl font-black text-white">
-              {summary.totalMatches}
-            </span>
+            <span className="text-2xl font-black text-white">{summary.totalMatches}</span>
             <span className="text-xs font-bold text-emerald-400">
               • {summary.totalHours} {summary.totalHours === 1 ? 'Hr' : 'Hrs'}
             </span>
@@ -281,48 +287,63 @@ export default function AdminReportsTab({
           </span>
         </div>
 
-        <div className="p-5 rounded-2xl glass-card border border-white/10">
+        <div className="p-4 sm:p-5 rounded-2xl glass-card border border-white/10">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400">
-              Total Booking Amount
+              Gross Booking
             </span>
             <Wallet className="w-4 h-4 text-sky-400" />
           </div>
-          <span className="text-2xl sm:text-3xl font-black text-white block">
+          <span className="text-2xl font-black text-white block">
             {formatBDT(summary.totalBookingAmount)}
           </span>
           <span className="block text-[11px] text-slate-400 mt-1">
-            Gross booked value in range
+            Total gross slot value
           </span>
         </div>
 
-        <div className="p-5 rounded-2xl glass-card border border-emerald-500/25 bg-emerald-950/20">
+        <div className="p-4 sm:p-5 rounded-2xl glass-card border border-rose-500/25 bg-rose-950/15">
+          <div className="flex items-center justify-between mb-2">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-rose-300">
+              Total Discount
+            </span>
+            <Tag className="w-4 h-4 text-rose-400" />
+          </div>
+          <span className="text-2xl font-black text-rose-300 block">
+            {formatBDT(summary.totalDiscount)}
+          </span>
+          <span className="block text-[11px] text-rose-300/75 mt-1">
+            Discounts given at due collection
+          </span>
+        </div>
+
+        <div className="p-4 sm:p-5 rounded-2xl glass-card border border-emerald-500/25 bg-emerald-950/20">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
-              Total Collected (Paid)
+              Net Collected
             </span>
             <Banknote className="w-4 h-4 text-emerald-400" />
           </div>
-          <span className="text-2xl sm:text-3xl font-black text-emerald-400 block">
+          <span className="text-2xl font-black text-emerald-400 block">
             {formatBDT(summary.totalCollected)}
           </span>
           <span className="block text-[11px] text-emerald-300/80 mt-1">
-            {collectionRate}% of total booking value
+            {collectionRate}% of net billable
           </span>
         </div>
 
-        <div className="p-5 rounded-2xl glass-card border border-amber-500/25 bg-amber-950/15">
+        <div className="p-4 sm:p-5 rounded-2xl glass-card border border-amber-500/25 bg-amber-950/15">
           <div className="flex items-center justify-between mb-2">
             <span className="text-[11px] font-bold uppercase tracking-wider text-amber-300">
-              Total Pending Due
+              Pending Due
             </span>
             <Clock className="w-4 h-4 text-amber-400" />
           </div>
-          <span className="text-2xl sm:text-3xl font-black text-amber-400 block">
+          <span className="text-2xl font-black text-amber-400 block">
             {formatBDT(summary.totalPendingDue)}
           </span>
           <span className="block text-[11px] text-amber-300/80 mt-1">
-            Balance remaining to collect at arena
+            Remaining balance to collect
           </span>
         </div>
       </div>
@@ -384,10 +405,16 @@ export default function AdminReportsTab({
                     />
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 text-xs">
+                  <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-xs">
                     <div>
-                      <span className="block text-[10px] text-slate-400">Total</span>
+                      <span className="block text-[10px] text-slate-400">Gross</span>
                       <span className="font-bold text-white">{formatBDT(row.totalAmount)}</span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-400">Discount</span>
+                      <span className="font-bold text-rose-300">
+                        {row.discountAmount > 0 ? `-${formatBDT(row.discountAmount)}` : '৳0'}
+                      </span>
                     </div>
                     <div>
                       <span className="block text-[10px] text-slate-400">Collected</span>
@@ -395,7 +422,7 @@ export default function AdminReportsTab({
                         {formatBDT(row.collectedAmount)}
                       </span>
                     </div>
-                    <div className="text-right">
+                    <div className="sm:text-right">
                       <span className="block text-[10px] text-slate-400">Due</span>
                       <span
                         className={`font-bold ${
@@ -417,7 +444,7 @@ export default function AdminReportsTab({
       <div className="space-y-3">
         <div className="flex items-center justify-between">
           <h3 className="text-sm sm:text-base font-black text-white">
-            Bookings in Selected Range ({bookings.length})
+            Filtered Bookings ({bookings.length})
           </h3>
         </div>
 
@@ -472,18 +499,22 @@ export default function AdminReportsTab({
                     <span className="text-amber-300 font-medium">{b.timeSlot}</span>
                   </div>
 
-                  <div className="grid grid-cols-3 gap-2 p-2.5 rounded-xl bg-black/25 border border-white/10">
+                  <div className="grid grid-cols-2 gap-2 p-2.5 rounded-xl bg-black/25 border border-white/10">
                     <div>
-                      <span className="block text-[10px] text-slate-400">Total</span>
+                      <span className="block text-[10px] text-slate-400">Gross</span>
                       <span className="font-bold text-white">{formatBDT(pay.total)}</span>
                     </div>
                     <div>
-                      <span className="block text-[10px] text-slate-400">
-                        Paid ({pay.percentage}%)
+                      <span className="block text-[10px] text-slate-400">Discount</span>
+                      <span className="font-bold text-rose-300">
+                        {pay.discount > 0 ? `-${formatBDT(pay.discount)}` : '৳0'}
                       </span>
+                    </div>
+                    <div>
+                      <span className="block text-[10px] text-slate-400">Net Paid</span>
                       <span className="font-bold text-emerald-400">{formatBDT(pay.paid)}</span>
                     </div>
-                    <div className="text-right">
+                    <div>
                       <span className="block text-[10px] text-slate-400">Due</span>
                       <span
                         className={`font-bold ${
@@ -494,17 +525,6 @@ export default function AdminReportsTab({
                       </span>
                     </div>
                   </div>
-
-                  {canEdit && pay.due > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => onCollectDue(b)}
-                      className="w-full py-2 px-3 rounded-xl bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-xs flex items-center justify-center gap-1.5 transition-all cursor-pointer"
-                    >
-                      <Banknote className="w-3.5 h-3.5" />
-                      <span>Collect Due ({formatBDT(pay.due)})</span>
-                    </button>
-                  )}
                 </div>
               );
             })
@@ -520,17 +540,17 @@ export default function AdminReportsTab({
                   <th className="py-3.5 px-4">Customer</th>
                   <th className="py-3.5 px-4">Facility</th>
                   <th className="py-3.5 px-4">Date &amp; Slot</th>
-                  <th className="py-3.5 px-4">Total</th>
-                  <th className="py-3.5 px-4">Paid</th>
+                  <th className="py-3.5 px-4">Gross</th>
+                  <th className="py-3.5 px-4">Discount</th>
+                  <th className="py-3.5 px-4">Net Paid</th>
                   <th className="py-3.5 px-4">Due</th>
                   <th className="py-3.5 px-4">Status</th>
-                  {canEdit && <th className="py-3.5 px-4 text-right">Action</th>}
                 </tr>
               </thead>
               <tbody className="divide-y divide-white/5">
                 {bookings.length === 0 ? (
                   <tr>
-                    <td colSpan={canEdit ? 8 : 7} className="py-10 text-center text-slate-400">
+                    <td colSpan={8} className="py-10 text-center text-slate-400">
                       No bookings found for this date range.
                     </td>
                   </tr>
@@ -558,12 +578,19 @@ export default function AdminReportsTab({
                         <td className="py-3.5 px-4 font-bold text-white">
                           {formatBDT(pay.total)}
                         </td>
+                        <td className="py-3.5 px-4 font-bold">
+                          {pay.discount > 0 ? (
+                            <span className="text-rose-300">-{formatBDT(pay.discount)}</span>
+                          ) : (
+                            <span className="text-slate-500">৳0</span>
+                          )}
+                        </td>
                         <td className="py-3.5 px-4">
                           <span className="font-bold text-emerald-400 block">
                             {formatBDT(pay.paid)}
                           </span>
                           <span className="text-[10px] text-slate-400">
-                            {pay.isFullPaid ? '100% Paid' : `${pay.percentage}% Adv`}
+                            {pay.isFullPaid ? 'Full Paid' : `${pay.percentage}% Adv`}
                           </span>
                         </td>
                         <td className="py-3.5 px-4 font-bold">
@@ -582,24 +609,6 @@ export default function AdminReportsTab({
                             <span className="capitalize">{b.status}</span>
                           </span>
                         </td>
-                        {canEdit && (
-                          <td className="py-3.5 px-4 text-right">
-                            {pay.due > 0 ? (
-                              <button
-                                type="button"
-                                onClick={() => onCollectDue(b)}
-                                className="px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 border border-amber-400/40 text-amber-200 font-bold text-[11px] inline-flex items-center gap-1 transition-all cursor-pointer whitespace-nowrap"
-                              >
-                                <Banknote className="w-3.5 h-3.5" />
-                                <span>Collect Due</span>
-                              </button>
-                            ) : (
-                              <span className="text-[11px] text-emerald-400 font-semibold">
-                                Settled
-                              </span>
-                            )}
-                          </td>
-                        )}
                       </tr>
                     );
                   })
