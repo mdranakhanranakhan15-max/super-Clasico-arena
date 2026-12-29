@@ -299,16 +299,20 @@ export default function Footer() {
         </div>
 
         {/* Bottom Copyright Bar */}
-        <div className="pt-8 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
+        <div className="pt-8 border-t border-white/10 flex flex-col md:flex-row items-center justify-between gap-4 text-xs text-slate-400 text-center md:text-left">
           <div className="flex items-center gap-1">
             <span>© {new Date().getFullYear()} Super Clasico Arena. All rights reserved.</span>
           </div>
 
-          <div className="flex items-center gap-6">
-            <span className="text-slate-500">Built for Champions & Athletes</span>
+          <div className="text-slate-400 tracking-wide">
+            Developed by{' '}
+            <span className="text-emerald-400 font-medium">CongoLine Solution</span>
+          </div>
+
+          <div className="flex items-center gap-4">
             <button
               onClick={scrollToTop}
-              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition-all flex items-center gap-1.5 cursor-pointer"
+              className="p-2 px-3 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 hover:text-white transition-all flex items-center gap-1.5 cursor-pointer"
               title="Back to Top"
             >
               <span>Back to Top</span>
