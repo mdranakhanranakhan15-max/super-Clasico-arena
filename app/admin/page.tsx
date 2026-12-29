@@ -864,8 +864,8 @@ export default function AdminDashboardPage() {
 
           <div className="mt-6 pt-6 border-t border-white/10 text-center">
             <p className="text-xs text-slate-400 tracking-wide">
-              Developed By{' '}
-              <span className="text-emerald-400 font-semibold">CongoLine Solution</span>
+              Developed by{' '}
+              <span className="text-emerald-400 font-medium">Kodvelo</span>
             </p>
           </div>
         </motion.div>
@@ -1290,6 +1290,13 @@ export default function AdminDashboardPage() {
                   <LogOut className="w-4 h-4" />
                   <span>Sign Out</span>
                 </button>
+
+                <div className="pt-3 mt-2 border-t border-white/10 text-center">
+                  <p className="text-[11px] text-slate-500 tracking-wide">
+                    Developed by{' '}
+                    <span className="text-emerald-400 font-medium">Kodvelo</span>
+                  </p>
+                </div>
               </div>
             </motion.aside>
           </div>
@@ -1367,6 +1374,13 @@ export default function AdminDashboardPage() {
             <LogOut className="w-3.5 h-3.5" />
             <span>Sign Out</span>
           </button>
+
+          <div className="pt-3 mt-2 border-t border-white/10 text-center">
+            <p className="text-[11px] text-slate-500 tracking-wide">
+              Developed by{' '}
+              <span className="text-emerald-400 font-medium">Kodvelo</span>
+            </p>
+          </div>
         </div>
       </aside>
 
@@ -2101,6 +2115,15 @@ export default function AdminDashboardPage() {
         </div>
           </>
         )}
+
+        {/* Admin Panel Footer */}
+        <footer className="mt-10 pt-5 border-t border-white/10 flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-slate-500 text-center sm:text-left">
+          <span>© {new Date().getFullYear()} Super Clasico Arena • Manager Portal</span>
+          <span className="tracking-wide text-slate-400">
+            Developed by{' '}
+            <span className="text-emerald-400 font-medium">Kodvelo</span>
+          </span>
+        </footer>
       </main>
 
       {/* Add Manual Booking Modal */}

@@ -306,7 +306,7 @@ export default function Footer() {
 
           <div className="text-slate-400 tracking-wide">
             Developed by{' '}
-            <span className="text-emerald-400 font-medium">CongoLine Solution</span>
+            <span className="text-emerald-400 font-medium">Kodvelo</span>
           </div>
 
           <div className="flex items-center gap-4">

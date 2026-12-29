@@ -262,7 +262,7 @@ export default function BookingVoucher({
               Please show this voucher at the arena reception.
             </p>
             <p className="text-[10px] text-slate-400">
-              Developed By <span className="font-semibold text-slate-600">CongoLine Solution</span>
+              Developed by <span className="font-semibold text-slate-600">Kodvelo</span>
             </p>
           </div>
         </div>
