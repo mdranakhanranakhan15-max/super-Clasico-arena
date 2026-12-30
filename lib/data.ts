@@ -67,7 +67,7 @@ export const FACILITIES: Facility[] = [
     name: 'Badminton Court',
     pitchGroup: 'court-turf',
     title: 'BWF Certified Synthetic Courts',
-    tagline: '24-Hour Dynamic 1-Hour Slots • Tournament-grade LED illumination',
+    tagline: '3 Games per Set • 1 Hour • 24-Hour Dynamic Slots',
     description:
       'International BWF-standard courts with multi-layer shock absorption system to prevent knee fatigue. Open 24 hours with 1-hour dynamic day and night slot pricing.',
     pricePerHour: 450,
@@ -81,7 +81,7 @@ export const FACILITIES: Facility[] = [
       lighting: 'Indirect Diffused Anti-Glare 800 Lux',
     },
     features: [
-      '24-hour consecutive 1-hour slots',
+      '3 Games per Set • 1 Hour per booking slot',
       'Daytime (6 AM – 6 PM): ৳450/hr • Night (6 PM – 6 AM): ৳650/hr',
       'BWF Tournament Certified Vinyl Floor',
       'Yonex tournament posts & nets',

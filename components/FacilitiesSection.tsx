@@ -278,10 +278,10 @@ export default function FacilitiesSection() {
 
                     {/* Dynamic Hourly Rate Breakdown for Badminton Court */}
                     {facility.name === 'Badminton Court' && (
-                      <div className="p-3.5 rounded-2xl bg-cyan-950/35 border border-cyan-500/25 mb-6">
-                        <div className="flex flex-wrap items-center justify-between gap-1 mb-2">
-                          <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-300">
-                            24-Hour Dynamic Rates (BDT)
+                      <div className="p-3.5 rounded-2xl bg-cyan-950/35 border border-cyan-500/25 mb-6 space-y-2.5">
+                        <div className="flex flex-wrap items-center justify-between gap-1.5">
+                          <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-[11px] font-bold text-cyan-300">
+                            3 Games per Set • 1 Hour
                           </span>
                           <span className="text-[10px] font-semibold text-amber-400">
                             From ৳450/hr
@@ -346,7 +346,7 @@ export default function FacilitiesSection() {
                               : facility.name === 'Short Pitch Cricket'
                               ? `24h Slots • Night: ৳${(facility.peakPricePerHour || 1350).toLocaleString('en-US')}/hr`
                               : facility.name === 'Badminton Court'
-                              ? `24h Slots • Night: ৳${(facility.peakPricePerHour || 650).toLocaleString('en-US')}/hr`
+                              ? `3 Games per Set • 1 Hour • Night: ৳${(facility.peakPricePerHour || 650).toLocaleString('en-US')}/hr`
                               : `Night peak: ৳${(facility.peakPricePerHour || facility.pricePerHour).toLocaleString('en-US')}/hr`}
                           </span>
                           <span className="text-[11px] text-emerald-400 font-semibold flex items-center gap-1">

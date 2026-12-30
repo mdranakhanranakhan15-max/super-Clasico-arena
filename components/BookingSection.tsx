@@ -466,6 +466,11 @@ export default function BookingSection() {
                                     ? `From ৳${fac.pricePerHour.toLocaleString('en-US')}/hr`
                                     : `৳${fac.pricePerHour.toLocaleString('en-US')}/hr`}
                                 </span>
+                                {fac.name === 'Badminton Court' && (
+                                  <span className="block text-[9px] text-cyan-300 font-bold mt-0.5 leading-tight">
+                                    3 Games per Set • 1 Hour
+                                  </span>
+                                )}
                                 {sharedLabel && (
                                   <span className="block text-[9px] text-slate-400 mt-0.5 truncate">
                                     {sharedLabel}
@@ -496,10 +501,17 @@ export default function BookingSection() {
 
                     {/* Step 3: Dynamic Slot Selection & Real-Time Availability */}
                     <div>
-                      <div className="flex items-center justify-between mb-3">
-                        <label className="text-xs sm:text-sm font-bold text-slate-200 uppercase tracking-wider">
-                          3. Pick Available Time Slot
-                        </label>
+                      <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label className="text-xs sm:text-sm font-bold text-slate-200 uppercase tracking-wider">
+                            3. Pick Available Time Slot
+                          </label>
+                          {sport === 'Badminton Court' && (
+                            <span className="inline-flex items-center px-2.5 py-0.5 rounded-full bg-cyan-500/15 border border-cyan-400/35 text-[11px] font-bold text-cyan-300">
+                              3 Games per Set • 1 Hour
+                            </span>
+                          )}
+                        </div>
                         <div className="flex flex-wrap items-center gap-3 text-xs">
                           <span className="flex items-center gap-1 text-emerald-400">
                             <span className="w-2 h-2 rounded-full bg-emerald-500" /> Available
@@ -746,7 +758,13 @@ export default function BookingSection() {
                       <div className="min-w-0">
                         <span className="block text-xs text-slate-400 font-medium">Arena</span>
                         <span className="block text-sm font-bold text-white truncate">{sport}</span>
-                        <span className="text-xs text-emerald-400 font-medium">{selectedFacility.specs.surface}</span>
+                        {sport === 'Badminton Court' ? (
+                          <span className="inline-block mt-0.5 text-[11px] text-cyan-300 font-bold">
+                            3 Games per Set • 1 Hour
+                          </span>
+                        ) : (
+                          <span className="text-xs text-emerald-400 font-medium">{selectedFacility.specs.surface}</span>
+                        )}
                       </div>
                     </div>
 
